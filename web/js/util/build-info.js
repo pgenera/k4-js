@@ -6,8 +6,8 @@
   // Stamped automatically by .github/workflows/deploy-demo.yml on deploy
   // (and updated in-repo for direct static checkouts).
   const BUILD_INFO = Object.freeze({
-    commit: 'vfo-mode-nav',
-    builtAt: '2026-12-25T17:04:00Z',
+    commit: 'vfo-audio-mute',
+    builtAt: '2026-12-25T19:59:00Z',
   });
 
   function formatBuildLabel(info) {

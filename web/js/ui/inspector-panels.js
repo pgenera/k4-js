@@ -343,6 +343,29 @@
       this.getMouseQsyMode = opts.getMouseQsyMode || (() => 'lr');
       this.onSetMouseQsyMode = opts.onSetMouseQsyMode || (() => {});
       this.onToggleAudio = opts.onToggleAudio || (() => {});
+      this.onToggleChannelMute = opts.onToggleChannelMute || ((rx, mOpts) => {
+        if (!this.audio || typeof this.audio.setChannelMuted !== 'function') return;
+        const target = String(rx).toUpperCase() === 'B' ? 'B' : 'A';
+        const other = target === 'A' ? 'B' : 'A';
+        if (mOpts && mOpts.solo) {
+          const snap = this.state && this.state.getSnapshot ? this.state.getSnapshot() : {};
+          const alreadySolo = target === 'B'
+            ? (this.audio.isChannelMuted('A') && !this.audio.isChannelMuted('B') && Boolean(snap.subRxEnabled))
+            : (this.audio.isChannelMuted('B') && !this.audio.isChannelMuted('A'));
+          if (alreadySolo) {
+            this.audio.setChannelMuted('A', false);
+            this.audio.setChannelMuted('B', false);
+          } else {
+            if (target === 'B' && !snap.subRxEnabled && this.client && typeof this.client.setSubRx === 'function') {
+              this.client.setSubRx(true);
+            }
+            this.audio.setChannelMuted(target, false);
+            this.audio.setChannelMuted(other, true);
+          }
+        } else {
+          this.audio.toggleChannelMute(target);
+        }
+      });
       this.onSetTxPosture = opts.onSetTxPosture || ((posture) => {
         if (this.client && typeof this.client.setTxPosture === 'function') {
           this.client.setTxPosture(posture, { confirmed: posture === 'tx-armed' });
@@ -1831,6 +1854,39 @@
       audioCard.appendChild(muteBtn);
       this._refs.panelAudioBtn = muteBtn;
 
+      const vfoMuteGrid = el('div', 'k4-pill-grid k4-pill-grid--3 k4-vfo-mute-grid');
+      const muteABtn = el('button', 'k4-choice-pill k4-vfo-mute-pill', 'Mute VFO A');
+      muteABtn.type = 'button';
+      muteABtn.dataset.testid = 'audio-mute-a';
+      muteABtn.setAttribute('aria-pressed', 'false');
+      muteABtn.title = 'Mute or unmute Main RX (VFO A) audio · Shift+Click to solo VFO A';
+      muteABtn.addEventListener('click', (e) => {
+        this.onToggleChannelMute('A', { solo: Boolean(e.shiftKey) });
+      });
+      const muteBBtn = el('button', 'k4-choice-pill k4-vfo-mute-pill', 'Mute VFO B');
+      muteBBtn.type = 'button';
+      muteBBtn.dataset.testid = 'audio-mute-b';
+      muteBBtn.setAttribute('aria-pressed', 'false');
+      muteBBtn.title = 'Mute or unmute Sub RX (VFO B) audio · Shift+Click to solo VFO B';
+      muteBBtn.addEventListener('click', (e) => {
+        this.onToggleChannelMute('B', { solo: Boolean(e.shiftKey) });
+      });
+      const soloBBtn = el('button', 'k4-choice-pill k4-vfo-solo-pill is-vfo-b', 'Solo VFO B');
+      soloBBtn.type = 'button';
+      soloBBtn.dataset.testid = 'audio-solo-b';
+      soloBBtn.setAttribute('aria-pressed', 'false');
+      soloBBtn.title = 'Listen to VFO B (Sub RX) while VFO A stays muted (click again to restore both)';
+      soloBBtn.addEventListener('click', () => {
+        this.onToggleChannelMute('B', { solo: true });
+      });
+      vfoMuteGrid.appendChild(muteABtn);
+      vfoMuteGrid.appendChild(muteBBtn);
+      vfoMuteGrid.appendChild(soloBBtn);
+      audioCard.appendChild(vfoMuteGrid);
+      this._refs.audioMuteABtn = muteABtn;
+      this._refs.audioMuteBBtn = muteBBtn;
+      this._refs.audioSoloBBtn = soloBBtn;
+
       this._refs.gainASlider = makeSliderRow({
         label: 'Main RX Gain',
         min: 0,
@@ -1841,6 +1897,9 @@
         onInput: (v) => {
           this._localAudio.gainA = v / 100;
           if (this.audio && this.audio.setVolume) this.audio.setVolume('A', this._localAudio.gainA);
+          if (v > 0 && this.audio && this.audio.isChannelMuted && this.audio.isChannelMuted('A')) {
+            this.audio.setChannelMuted('A', false);
+          }
         },
       });
       audioCard.appendChild(this._refs.gainASlider.row);
@@ -1855,6 +1914,9 @@
         onInput: (v) => {
           this._localAudio.gainB = v / 100;
           if (this.audio && this.audio.setVolume) this.audio.setVolume('B', this._localAudio.gainB);
+          if (v > 0 && this.audio && this.audio.isChannelMuted && this.audio.isChannelMuted('B')) {
+            this.audio.setChannelMuted('B', false);
+          }
         },
       });
       audioCard.appendChild(this._refs.gainBSlider.row);
@@ -3930,6 +3992,31 @@
         } else {
           this._refs.panelAudioBtn.textContent = aDiag.muted ? 'Unmute Receiver Audio' : 'Mute Receiver Audio';
         }
+      }
+      const mutedA = Boolean(aDiag && aDiag.mutedA);
+      const mutedB = Boolean(aDiag && aDiag.mutedB);
+      const subOn = Boolean(snapshot && snapshot.subRxEnabled);
+      const soloBActive = mutedA && !mutedB && subOn;
+      if (this._refs.audioMuteABtn) {
+        this._refs.audioMuteABtn.classList.toggle('is-muted', mutedA);
+        this._refs.audioMuteABtn.setAttribute('aria-pressed', mutedA ? 'true' : 'false');
+        this._refs.audioMuteABtn.textContent = mutedA ? 'VFO A Muted' : 'Mute VFO A';
+      }
+      if (this._refs.audioMuteBBtn) {
+        this._refs.audioMuteBBtn.classList.toggle('is-muted', mutedB);
+        this._refs.audioMuteBBtn.setAttribute('aria-pressed', mutedB ? 'true' : 'false');
+        this._refs.audioMuteBBtn.textContent = mutedB ? 'VFO B Muted' : (subOn ? 'Mute VFO B' : 'Listen VFO B');
+      }
+      if (this._refs.audioSoloBBtn) {
+        this._refs.audioSoloBBtn.classList.toggle('is-active', soloBActive);
+        this._refs.audioSoloBBtn.setAttribute('aria-pressed', soloBActive ? 'true' : 'false');
+        this._refs.audioSoloBBtn.textContent = soloBActive ? 'VFO B Solo' : 'Solo VFO B';
+      }
+      if (this._refs.gainASlider && this._refs.gainASlider.row) {
+        this._refs.gainASlider.row.classList.toggle('is-muted', mutedA);
+      }
+      if (this._refs.gainBSlider && this._refs.gainBSlider.row) {
+        this._refs.gainBSlider.row.classList.toggle('is-muted', mutedB);
       }
       if (this._refs.mixBtns) {
         const mx = snapshot.audioMix || 'A.B';

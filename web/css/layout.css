@@ -419,6 +419,12 @@ select option:disabled {
     font-size: 9px;
   }
 
+  #top-bar .k4-vfo-mute {
+    width: 17px;
+    height: 15px;
+    padding: 0;
+  }
+
   #top-bar .k4-vfo-mode,
   #top-bar .k4-vfo-band,
   #top-bar .k4-vfo-bw,
@@ -760,5 +766,9 @@ select option:disabled {
     width: 22px;
     min-width: 22px;
     height: 22px;
+  }
+
+  .k4-vfo-slot .k4-vfo-mute:not(.is-muted) {
+    display: none !important;
   }
 }

@@ -7,6 +7,8 @@
     gainB: 1.0,
     subRxEnabled: false,
     muted: false,
+    mutedA: false,
+    mutedB: false,
     balance: 0.0,
     mixMode: 'A.B',
   });
@@ -39,10 +41,15 @@
 
   /**
    * Compute linear stereo mixing weights [wLA, wLB, wRA, wRB] for Elecraft K4 MX modes.
+   * When one receiver is explicitly muted (mutedA or mutedB), routes the remaining
+   * audible receiver cleanly to both ears so listening to VFO B while VFO A is muted
+   * (or vice versa) works regardless of the active stereo MX preset.
    */
-  function computeLinearMixWeights(gainA, gainB, subRxEnabled, balance, mixMode, outWeights) {
-    const gA = clamp(gainA, 0, 1);
-    const gB = subRxEnabled ? clamp(gainB, 0, 1) : 0;
+  function computeLinearMixWeights(gainA, gainB, subRxEnabled, balance, mixMode, outWeights, mutedA = false, mutedB = false) {
+    const muteA = Boolean(mutedA);
+    const muteB = Boolean(mutedB);
+    const gA = muteA ? 0 : clamp(gainA, 0, 1);
+    const gB = (subRxEnabled && !muteB) ? clamp(gainB, 0, 1) : 0;
     const bal = clamp(balance, -1, 1);
     const balL = bal > 0 ? 1.0 - bal : 1.0;
     const balR = bal < 0 ? 1.0 + bal : 1.0;
@@ -54,48 +61,59 @@
     let wRA = gA;
     let wRB = 0;
 
-    switch (mixMode) {
-      case 'A.B':
-        wLA = gA; wLB = 0;
-        wRA = subRxEnabled ? 0 : gA; wRB = subRxEnabled ? gB : 0;
-        break;
-      case 'AB.AB':
-        wLA = abA; wLB = abB;
-        wRA = abA; wRB = abB;
-        break;
-      case 'A.-A':
-        wLA = gA; wLB = 0;
-        wRA = -gA; wRB = 0;
-        break;
-      case 'A.AB':
-        wLA = gA; wLB = 0;
-        wRA = abA; wRB = abB;
-        break;
-      case 'AB.B':
-        wLA = abA; wLB = abB;
-        wRA = 0; wRB = gB;
-        break;
-      case 'AB.A':
-        wLA = abA; wLB = abB;
-        wRA = gA; wRB = 0;
-        break;
-      case 'B.AB':
-        wLA = 0; wLB = gB;
-        wRA = abA; wRB = abB;
-        break;
-      case 'B.B':
-        wLA = 0; wLB = gB;
-        wRA = 0; wRB = gB;
-        break;
-      case 'B.A':
-        wLA = 0; wLB = gB;
-        wRA = gA; wRB = 0;
-        break;
-      case 'A.A':
-      default:
-        wLA = gA; wLB = 0;
-        wRA = gA; wRB = 0;
-        break;
+    if (muteA && muteB) {
+      wLA = 0; wLB = 0;
+      wRA = 0; wRB = 0;
+    } else if (muteA && !muteB) {
+      wLA = 0; wLB = gB;
+      wRA = 0; wRB = gB;
+    } else if (!muteA && muteB) {
+      wLA = gA; wLB = 0;
+      wRA = mixMode === 'A.-A' ? -gA : gA; wRB = 0;
+    } else {
+      switch (mixMode) {
+        case 'A.B':
+          wLA = gA; wLB = 0;
+          wRA = subRxEnabled ? 0 : gA; wRB = subRxEnabled ? gB : 0;
+          break;
+        case 'AB.AB':
+          wLA = abA; wLB = abB;
+          wRA = abA; wRB = abB;
+          break;
+        case 'A.-A':
+          wLA = gA; wLB = 0;
+          wRA = -gA; wRB = 0;
+          break;
+        case 'A.AB':
+          wLA = gA; wLB = 0;
+          wRA = abA; wRB = abB;
+          break;
+        case 'AB.B':
+          wLA = abA; wLB = abB;
+          wRA = 0; wRB = gB;
+          break;
+        case 'AB.A':
+          wLA = abA; wLB = abB;
+          wRA = gA; wRB = 0;
+          break;
+        case 'B.AB':
+          wLA = 0; wLB = gB;
+          wRA = abA; wRB = abB;
+          break;
+        case 'B.B':
+          wLA = 0; wLB = gB;
+          wRA = 0; wRB = gB;
+          break;
+        case 'B.A':
+          wLA = 0; wLB = gB;
+          wRA = gA; wRB = 0;
+          break;
+        case 'A.A':
+        default:
+          wLA = gA; wLB = 0;
+          wRA = gA; wRB = 0;
+          break;
+      }
     }
 
     outWeights[0] = wLA * balL;
@@ -106,7 +124,7 @@
 
   /**
    * Mix one stereo [Main, Sub] frame according to Elecraft K4 MX presets,
-   * Sub-RX gating, per-receiver gains, stereo balance (-1..+1), and mute.
+   * Sub-RX gating, per-receiver gains, per-receiver mute, stereo balance (-1..+1), and master mute.
    * Pass an optional mutable `out` object { left, right } on hot audio paths.
    */
   function mixStereoSample(main, sub, opts, out) {
@@ -123,10 +141,12 @@
     const gainA = cfg.gainA !== undefined && Number.isFinite(cfg.gainA) ? cfg.gainA : 1.0;
     const gainB = cfg.gainB !== undefined && Number.isFinite(cfg.gainB) ? cfg.gainB : 1.0;
     const subRxEnabled = Boolean(cfg.subRxEnabled);
+    const mutedA = Boolean(cfg.mutedA);
+    const mutedB = Boolean(cfg.mutedB);
     const balance = cfg.balance !== undefined && Number.isFinite(cfg.balance) ? cfg.balance : 0.0;
     const mixMode = typeof cfg.mixMode === 'string' && cfg.mixMode.length > 0 ? cfg.mixMode : 'A.B';
 
-    computeLinearMixWeights(gainA, gainB, subRxEnabled, balance, mixMode, MIX_WEIGHT_SCRATCH);
+    computeLinearMixWeights(gainA, gainB, subRxEnabled, balance, mixMode, MIX_WEIGHT_SCRATCH, mutedA, mutedB);
     const m = Number.isFinite(main) ? main : 0;
     const s = Number.isFinite(sub) ? sub : 0;
     const left = clamp(MIX_WEIGHT_SCRATCH[0] * m + MIX_WEIGHT_SCRATCH[1] * s, -1, 1);
@@ -172,6 +192,8 @@
     '      gainB: 1.0,',
     '      subRxEnabled: false,',
     '      muted: true,',
+    '      mutedA: false,',
+    '      mutedB: false,',
     '      balance: 0.0,',
     "      mixMode: 'A.B',",
     '    };',
@@ -185,6 +207,8 @@
     '        if (typeof msg.gainB === "number") this.config.gainB = msg.gainB;',
     '        if (typeof msg.subRxEnabled === "boolean") this.config.subRxEnabled = msg.subRxEnabled;',
     '        if (typeof msg.muted === "boolean") this.config.muted = msg.muted;',
+    '        if (typeof msg.mutedA === "boolean") this.config.mutedA = msg.mutedA;',
+    '        if (typeof msg.mutedB === "boolean") this.config.mutedB = msg.mutedB;',
     '        if (typeof msg.balance === "number") this.config.balance = msg.balance;',
     '        if (typeof msg.mixMode === "string") this.config.mixMode = msg.mixMode;',
     '        if (typeof msg.maxBufferSamples === "number" && msg.maxBufferSamples > 0) {',
@@ -249,8 +273,10 @@
     '      this.scratch.right = 0;',
     '      return;',
     '    }',
-    '    const gainA = cfg.gainA < 0 ? 0 : (cfg.gainA > 1 ? 1 : cfg.gainA);',
-    '    const gainB = cfg.gainB < 0 ? 0 : (cfg.gainB > 1 ? 1 : cfg.gainB);',
+    '    const muteA = Boolean(cfg.mutedA);',
+    '    const muteB = Boolean(cfg.mutedB);',
+    '    const gainA = muteA ? 0 : (cfg.gainA < 0 ? 0 : (cfg.gainA > 1 ? 1 : cfg.gainA));',
+    '    const gainB = muteB ? 0 : (cfg.gainB < 0 ? 0 : (cfg.gainB > 1 ? 1 : cfg.gainB));',
     '    const subOn = cfg.subRxEnabled;',
     '    const bal = cfg.balance < -1 ? -1 : (cfg.balance > 1 ? 1 : cfg.balance);',
     '    const a = m * gainA;',
@@ -258,17 +284,25 @@
     '    const ab = subOn ? 0.5 * (a + b) : a;',
     '    let l = a;',
     '    let r = a;',
-    '    switch (cfg.mixMode) {',
-    "      case 'A.B': l = a; r = subOn ? b : a; break;",
-    "      case 'AB.AB': l = ab; r = ab; break;",
-    "      case 'A.-A': l = a; r = -a; break;",
-    "      case 'A.AB': l = a; r = ab; break;",
-    "      case 'AB.B': l = ab; r = b; break;",
-    "      case 'AB.A': l = ab; r = a; break;",
-    "      case 'B.AB': l = b; r = ab; break;",
-    "      case 'B.B': l = b; r = b; break;",
-    "      case 'B.A': l = b; r = a; break;",
-    '      default: l = a; r = a; break;',
+    '    if (muteA && muteB) {',
+    '      l = 0; r = 0;',
+    '    } else if (muteA && !muteB) {',
+    '      l = b; r = b;',
+    '    } else if (!muteA && muteB) {',
+    "      l = a; r = cfg.mixMode === 'A.-A' ? -a : a;",
+    '    } else {',
+    '      switch (cfg.mixMode) {',
+    "        case 'A.B': l = a; r = subOn ? b : a; break;",
+    "        case 'AB.AB': l = ab; r = ab; break;",
+    "        case 'A.-A': l = a; r = -a; break;",
+    "        case 'A.AB': l = a; r = ab; break;",
+    "        case 'AB.B': l = ab; r = b; break;",
+    "        case 'AB.A': l = ab; r = a; break;",
+    "        case 'B.AB': l = b; r = ab; break;",
+    "        case 'B.B': l = b; r = b; break;",
+    "        case 'B.A': l = b; r = a; break;",
+    '        default: l = a; r = a; break;',
+    '      }',
     '    }',
     '    if (bal < 0) r *= 1.0 + bal;',
     '    else if (bal > 0) l *= 1.0 - bal;',

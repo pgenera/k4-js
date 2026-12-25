@@ -5821,6 +5821,219 @@
     }
   });
 
+  // 67. Per-VFO audio mute: listen to VFO B (Sub RX) while VFO A stays muted
+  test('Per-VFO mute silences VFO A while routing VFO B cleanly to both ears and syncs VfoWidget & Audio tab', () => {
+    const K4 = globalThis.K4;
+
+    // 1. Stereo mix math: mutedA=true with subRxEnabled=true routes VFO B to both L & R across MX modes
+    for (const mx of ['A.B', 'AB.AB', 'A.A', 'A.-A', 'B.B', 'B.A']) {
+      const out = K4.mixStereoSample(0.8, -0.5, {
+        gainA: 1.0,
+        gainB: 0.6,
+        subRxEnabled: true,
+        muted: false,
+        mutedA: true,
+        mutedB: false,
+        balance: 0.0,
+        mixMode: mx,
+      });
+      assertApprox(out.left, -0.3, 0.001, `mutedA=true (${mx}) routes VFO B to left ear`);
+      assertApprox(out.right, -0.3, 0.001, `mutedA=true (${mx}) routes VFO B to right ear`);
+    }
+
+    // Balance still applies while VFO A is muted
+    const balRight = K4.mixStereoSample(0.8, 0.5, {
+      gainA: 1.0,
+      gainB: 1.0,
+      subRxEnabled: true,
+      muted: false,
+      mutedA: true,
+      mutedB: false,
+      balance: 0.5,
+      mixMode: 'A.B',
+    });
+    assertApprox(balRight.left, 0.25, 0.001, 'mutedA=true honors stereo balance on left');
+    assertApprox(balRight.right, 0.5, 0.001, 'mutedA=true honors stereo balance on right');
+
+    // mutedA=true with subRxEnabled=false -> silent
+    const subOffOut = K4.mixStereoSample(0.8, 0.5, {
+      gainA: 1.0,
+      gainB: 1.0,
+      subRxEnabled: false,
+      muted: false,
+      mutedA: true,
+      mutedB: false,
+      balance: 0.0,
+      mixMode: 'A.B',
+    });
+    assertApprox(subOffOut.left, 0, 0.0001, 'mutedA=true with Sub RX off silences left');
+    assertApprox(subOffOut.right, 0, 0.0001, 'mutedA=true with Sub RX off silences right');
+
+    // mutedB=true with subRxEnabled=true routes VFO A to both ears (and preserves A.-A polarity)
+    const muteBAb = K4.mixStereoSample(0.5, 0.9, {
+      gainA: 0.8,
+      gainB: 1.0,
+      subRxEnabled: true,
+      muted: false,
+      mutedA: false,
+      mutedB: true,
+      balance: 0.0,
+      mixMode: 'A.B',
+    });
+    assertApprox(muteBAb.left, 0.4, 0.001, 'mutedB=true (A.B) routes VFO A to left');
+    assertApprox(muteBAb.right, 0.4, 0.001, 'mutedB=true (A.B) routes VFO A to right');
+
+    const muteBPhase = K4.mixStereoSample(0.5, 0.9, {
+      gainA: 0.8,
+      gainB: 1.0,
+      subRxEnabled: true,
+      muted: false,
+      mutedA: false,
+      mutedB: true,
+      balance: 0.0,
+      mixMode: 'A.-A',
+    });
+    assertApprox(muteBPhase.left, 0.4, 0.001, 'mutedB=true (A.-A) preserves left A');
+    assertApprox(muteBPhase.right, -0.4, 0.001, 'mutedB=true (A.-A) preserves inverted right A');
+
+    // Both muted -> complete silence
+    const bothMuted = K4.mixStereoSample(0.8, 0.7, {
+      gainA: 1.0,
+      gainB: 1.0,
+      subRxEnabled: true,
+      muted: false,
+      mutedA: true,
+      mutedB: true,
+      balance: 0.0,
+      mixMode: 'AB.AB',
+    });
+    assertApprox(bothMuted.left, 0, 0.0001, 'mutedA & mutedB silences left');
+    assertApprox(bothMuted.right, 0, 0.0001, 'mutedA & mutedB silences right');
+
+    // 2. AudioEngine channel mute API preserves gainA/gainB & emits channelMute (not global mute)
+    const state = new K4.RadioState();
+    state.update({ subRxEnabled: true }, 'subRxEnabled');
+    const audio = new K4.AudioEngine({ state, muted: false });
+    audio.setVolume('A', 0.75);
+    audio.setVolume('B', 0.85);
+    const globalMuteEvents = [];
+    const chanMuteEvents = [];
+    audio.on('mute', (m) => globalMuteEvents.push(m));
+    audio.on('channelMute', (ev) => chanMuteEvents.push(ev));
+
+    assertEqual(audio.isChannelMuted('A'), false, 'VFO A starts unmuted');
+    assertEqual(audio.isChannelMuted('B'), false, 'VFO B starts unmuted');
+    audio.setChannelMuted('A', true);
+    assertEqual(audio.isChannelMuted('A'), true, 'setChannelMuted("A", true) mutes VFO A');
+    assertEqual(audio.isChannelMuted('B'), false, 'VFO B stays unmuted');
+    assertApprox(audio.getVolume('A'), 0.75, 0.001, 'Muting VFO A preserves saved gainA');
+    assertEqual(globalMuteEvents.length, 0, 'Per-VFO mute does not fire global mute event');
+    assertEqual(chanMuteEvents.length, 1, 'channelMute event fires once');
+    assertEqual(chanMuteEvents[0].rx, 'A', 'channelMute event identifies VFO A');
+    assertEqual(chanMuteEvents[0].muted, true, 'channelMute event reports muted=true');
+    const diag = audio.getDiagnostics();
+    assertEqual(diag.mutedA, true, 'getDiagnostics exposes mutedA=true');
+    assertEqual(diag.mutedB, false, 'getDiagnostics exposes mutedB=false');
+
+    // 3. VfoWidget & InspectorPanels UI controls
+    const vfoAHost = document.createElement('div');
+    const vfoBHost = document.createElement('div');
+    const drawerEl = document.createElement('aside');
+    const mobileNavEl = document.createElement('nav');
+    const mobileSheetEl = document.createElement('div');
+    document.body.append(vfoAHost, vfoBHost, drawerEl, mobileNavEl, mobileSheetEl);
+
+    const subCalls = [];
+    const stubClient = {
+      state,
+      sendCat: () => {},
+      setSubRx: (on) => {
+        subCalls.push(Boolean(on));
+        state.update({ subRxEnabled: Boolean(on) }, 'subRxEnabled');
+      },
+      setAudioMix: () => {},
+      setLatencyTier: () => {},
+      setEncodeMode: () => {},
+    };
+
+    const muteClicks = [];
+    const vfoA = new K4.VfoWidget({
+      container: vfoAHost,
+      rx: 'A',
+      client: stubClient,
+      onToggleMute: (rx, opts) => {
+        muteClicks.push({ rx, solo: Boolean(opts && opts.solo) });
+        audio.toggleChannelMute(rx);
+      },
+    });
+    const vfoB = new K4.VfoWidget({
+      container: vfoBHost,
+      rx: 'B',
+      client: stubClient,
+      onToggleMute: (rx, opts) => {
+        muteClicks.push({ rx, solo: Boolean(opts && opts.solo) });
+        audio.toggleChannelMute(rx);
+      },
+    });
+    const inspector = new K4.InspectorPanels({
+      drawerEl,
+      mobileNavEl,
+      mobileSheetEl,
+      client: stubClient,
+      state,
+      gate: new K4.RxOnlyGate('rx-only'),
+      audio,
+      isDrawerOpen: () => true,
+    });
+
+    try {
+      inspector.selectDesktopTab('audio');
+      vfoA.update(state.getSnapshot(), 'A', false, audio.getDiagnostics());
+      vfoB.update(state.getSnapshot(), 'A', false, audio.getDiagnostics());
+      inspector.update(state.getSnapshot(), ['audio']);
+
+      assert(vfoA.muteBtn.classList.contains('is-muted'), 'VFO A mute button reflects mutedA=true');
+      assertEqual(vfoA.muteBtn.getAttribute('aria-pressed'), 'true', 'VFO A mute aria-pressed=true');
+      assert(!vfoB.muteBtn.classList.contains('is-muted'), 'VFO B mute button reflects mutedB=false');
+
+      const panelMuteA = drawerEl.querySelector('[data-testid="audio-mute-a"]');
+      const panelMuteB = drawerEl.querySelector('[data-testid="audio-mute-b"]');
+      const panelSoloB = drawerEl.querySelector('[data-testid="audio-solo-b"]');
+      assert(Boolean(panelMuteA && panelMuteB && panelSoloB), 'Audio tab mounts Mute A, Mute B, and Solo VFO B controls');
+      assert(panelMuteA.classList.contains('is-muted'), 'Audio tab Mute A button reflects mutedA=true');
+      assert(panelSoloB.classList.contains('is-active'), 'Solo VFO B button highlights active when mutedA && !mutedB && subRxEnabled');
+
+      // Clicking Solo VFO B again restores both VFO A & VFO B
+      panelSoloB.click();
+      inspector.update(state.getSnapshot(), ['audio']);
+      vfoA.syncAudioState(audio.getDiagnostics());
+      assertEqual(audio.isChannelMuted('A'), false, 'Second Solo VFO B click unmutes VFO A');
+      assertEqual(audio.isChannelMuted('B'), false, 'VFO B remains unmuted');
+      assert(!vfoA.muteBtn.classList.contains('is-muted'), 'VFO A mute button clears is-muted');
+      assert(!panelSoloB.classList.contains('is-active'), 'Solo VFO B clears active highlight');
+
+      // Clicking Solo VFO B with Sub RX off enables Sub RX and mutes VFO A
+      state.update({ subRxEnabled: false }, 'subRxEnabled');
+      panelSoloB.click();
+      assertEqual(state.getSnapshot().subRxEnabled, true, 'Solo VFO B enables Sub RX automatically');
+      assertEqual(audio.isChannelMuted('A'), true, 'Solo VFO B mutes VFO A');
+      assertEqual(audio.isChannelMuted('B'), false, 'Solo VFO B keeps VFO B audible');
+
+      // Clicking VFO A mute button on top bar toggles VFO A back on
+      vfoA.muteBtn.click();
+      assertEqual(muteClicks[0].rx, 'A', 'Top-bar VFO A mute click dispatches rx=A');
+      assertEqual(audio.isChannelMuted('A'), false, 'Top-bar VFO A mute click toggles VFO A unmuted');
+    } finally {
+      audio.destroy();
+      inspector.destroy();
+      vfoAHost.remove();
+      vfoBHost.remove();
+      drawerEl.remove();
+      mobileNavEl.remove();
+      mobileSheetEl.remove();
+    }
+  });
+
   async function runAll() {
     const resultsEl = document.getElementById('results');
     const summaryEl = document.getElementById('summary');

@@ -456,6 +456,7 @@
         onSelectTarget: handleSelectTarget,
         onOpenInspector: handleOpenInspector,
         onOpenOmnibar: () => this.openOmnibar(),
+        onToggleMute: (rx, opts) => this.toggleChannelMute(rx, opts),
         onNotify: (msg, level) => this.toast(msg, level),
       });
 
@@ -466,6 +467,7 @@
         onSelectTarget: handleSelectTarget,
         onOpenInspector: handleOpenInspector,
         onOpenOmnibar: () => this.openOmnibar(),
+        onToggleMute: (rx, opts) => this.toggleChannelMute(rx, opts),
         onNotify: (msg, level) => this.toast(msg, level),
       });
 
@@ -514,6 +516,7 @@
         getMouseQsyMode: () => this._mouseQsyMode,
         onSetMouseQsyMode: (m) => this.setMouseQsyMode(m),
         onToggleAudio: () => this.toggleAudio(),
+        onToggleChannelMute: (rx, opts) => this.toggleChannelMute(rx, opts),
         onToggleTxTest: () => this.toggleTxTest(),
         onPanicAbort: () => this.panicAbortTx('ui-panic'),
         onBeginHoldPtt: () => this._beginHoldPtt(),
@@ -768,6 +771,12 @@
           this._syncAudioToggleUi(snap, aDiag);
           this._updateConnLatency(snap, aDiag);
           this._syncPwaWakeLock(aDiag);
+          if (this.vfoAWidget && typeof this.vfoAWidget.syncAudioState === 'function') {
+            this.vfoAWidget.syncAudioState(aDiag);
+          }
+          if (this.vfoBWidget && typeof this.vfoBWidget.syncAudioState === 'function') {
+            this.vfoBWidget.syncAudioState(aDiag);
+          }
           if (this.inspector) {
             if (typeof this.inspector._getVisibleTabId === 'function' && this.inspector._getVisibleTabId() === 'audio') {
               this.inspector.update(snap, ['audio']);
@@ -781,6 +790,7 @@
         };
         this.audio.on('started', syncMediaUi);
         this.audio.on('mute', syncMediaUi);
+        this.audio.on('channelMute', syncMediaUi);
         this.audio.on('mediaAction', syncMediaUi);
         this.audio.on('stopped', syncMediaUi);
       }
@@ -2353,6 +2363,79 @@
       this._scheduleRender();
     }
 
+    async toggleChannelMute(rx, opts = {}) {
+      if (!this.audio || typeof this.audio.setChannelMuted !== 'function') return;
+      const target = String(rx).toUpperCase() === 'B' ? 'B' : 'A';
+      const other = target === 'A' ? 'B' : 'A';
+      const solo = Boolean(opts && opts.solo);
+      const snap = this._getSnapshot();
+      const diag = this.audio.getDiagnostics
+        ? this.audio.getDiagnostics()
+        : { started: false, muted: true, mutedA: false, mutedB: false };
+
+      if (solo) {
+        const alreadySolo = target === 'B'
+          ? Boolean(diag.mutedA && !diag.mutedB && snap.subRxEnabled)
+          : Boolean(diag.mutedB && !diag.mutedA);
+        if (alreadySolo) {
+          this.audio.setChannelMuted('A', false);
+          this.audio.setChannelMuted('B', false);
+          this.toast('VFO A & B audio restored', 'info');
+        } else {
+          if (target === 'B' && !snap.subRxEnabled && this.client && typeof this.client.setSubRx === 'function') {
+            this.client.setSubRx(true);
+          }
+          this.audio.setChannelMuted(target, false);
+          this.audio.setChannelMuted(other, true);
+          if (!diag.started || diag.muted) {
+            await this.toggleAudio(false);
+          }
+          this.toast(`Listening to VFO ${target} only (VFO ${other} muted)`, 'info');
+        }
+        this._scheduleRender();
+        return;
+      }
+
+      // Clicking VFO B speaker while Sub RX is off enables Sub RX so VFO B becomes audible
+      if (target === 'B' && !snap.subRxEnabled && !diag.mutedB) {
+        if (this.client && typeof this.client.setSubRx === 'function') {
+          this.client.setSubRx(true);
+        }
+        this.audio.setChannelMuted('B', false);
+        if (!diag.started || diag.muted) {
+          await this.toggleAudio(false);
+        }
+        this.toast('Sub RX enabled · Listening to VFO B', 'info');
+        this._scheduleRender();
+        return;
+      }
+
+      const nextMuted = this.audio.toggleChannelMute(target);
+      const nextDiag = this.audio.getDiagnostics ? this.audio.getDiagnostics() : diag;
+
+      if (!nextMuted && (!nextDiag.started || nextDiag.muted)) {
+        await this.toggleAudio(false);
+      }
+
+      if (nextMuted) {
+        if (nextDiag.mutedA && nextDiag.mutedB) {
+          this.toast('Both VFO A & VFO B muted', 'info');
+        } else if (target === 'A') {
+          this.toast(
+            snap.subRxEnabled
+              ? 'VFO A muted · Listening to VFO B'
+              : 'VFO A muted (enable Sub RX to listen to VFO B)',
+            'info'
+          );
+        } else {
+          this.toast('VFO B muted · Listening to VFO A', 'info');
+        }
+      } else {
+        this.toast(`VFO ${target} audio unmuted`, 'info');
+      }
+      this._scheduleRender();
+    }
+
     toggleDrawer() {
       this._drawerOpen = !this._drawerOpen;
       this._applyDrawerState();
@@ -2695,8 +2778,19 @@
         this._dom.audioToggleBtn.setAttribute('aria-pressed', 'false');
       } else {
         this._dom.audioToggleBtn.dataset.state = 'active';
-        this._dom.audioLabel.textContent = 'Audio';
-        this._dom.audioToggleBtn.title = `Mute Receiver Audio (${modeTxt}, M)`;
+        if (aDiag.mutedA && aDiag.mutedB) {
+          this._dom.audioLabel.textContent = 'A/B Muted';
+          this._dom.audioToggleBtn.title = `Receiver Audio active — VFO A & B muted (${modeTxt}, M)`;
+        } else if (aDiag.mutedA) {
+          this._dom.audioLabel.textContent = 'Audio B';
+          this._dom.audioToggleBtn.title = `Listening to VFO B only — VFO A muted (${modeTxt}, M)`;
+        } else if (aDiag.mutedB) {
+          this._dom.audioLabel.textContent = 'Audio A';
+          this._dom.audioToggleBtn.title = `Listening to VFO A only — VFO B muted (${modeTxt}, M)`;
+        } else {
+          this._dom.audioLabel.textContent = 'Audio';
+          this._dom.audioToggleBtn.title = `Mute Receiver Audio (${modeTxt}, M)`;
+        }
         this._dom.audioToggleBtn.setAttribute('aria-pressed', 'true');
       }
     }
@@ -2886,8 +2980,8 @@
       this._syncDisconnectedCard(snap);
 
       // VFOs, VFO Cluster & S-Meter
-      this.vfoAWidget.update(snap, this._targetRx, isMobile);
-      this.vfoBWidget.update(snap, this._targetRx, isMobile);
+      this.vfoAWidget.update(snap, this._targetRx, isMobile, aDiag);
+      this.vfoBWidget.update(snap, this._targetRx, isMobile, aDiag);
       this.smeterWidget.update(snap, this._targetRx);
 
       if (this._dom.vfoA2bBtn) {

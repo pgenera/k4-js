@@ -140,6 +140,36 @@
     return svg;
   }
 
+  function createSpeakerIconSvg() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '12');
+    svg.setAttribute('height', '12');
+    svg.setAttribute('aria-hidden', 'true');
+    const cone = document.createElementNS(ns, 'path');
+    cone.setAttribute('d', 'M2.2 6.1h2.4l3.3-2.7v9.2L4.6 9.9H2.2z');
+    cone.setAttribute('fill', 'currentColor');
+    const waves = document.createElementNS(ns, 'path');
+    waves.setAttribute('class', 'k4-vfo-spk-waves');
+    waves.setAttribute('d', 'M10.4 5.5a3.6 3.6 0 0 1 0 5M12.4 3.7a6 6 0 0 1 0 8.6');
+    waves.setAttribute('fill', 'none');
+    waves.setAttribute('stroke', 'currentColor');
+    waves.setAttribute('stroke-width', '1.45');
+    waves.setAttribute('stroke-linecap', 'round');
+    const slash = document.createElementNS(ns, 'path');
+    slash.setAttribute('class', 'k4-vfo-spk-slash');
+    slash.setAttribute('d', 'M10.3 5.8l3.8 4.4M14.1 5.8l-3.8 4.4');
+    slash.setAttribute('fill', 'none');
+    slash.setAttribute('stroke', 'currentColor');
+    slash.setAttribute('stroke-width', '1.65');
+    slash.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(cone);
+    svg.appendChild(waves);
+    svg.appendChild(slash);
+    return svg;
+  }
+
   class VfoWidget {
     constructor(opts) {
       this.container = opts.container;
@@ -148,11 +178,13 @@
       this.onSelectTarget = opts.onSelectTarget || (() => {});
       this.onOpenInspector = opts.onOpenInspector || (() => {});
       this.onOpenOmnibar = opts.onOpenOmnibar || (() => {});
+      this.onToggleMute = typeof opts.onToggleMute === 'function' ? opts.onToggleMute : null;
       this.onNotify = opts.onNotify || (() => {});
 
       this._lastCache = {};
       this._digitEls = [];
       this._locked = false;
+      this._channelMuted = false;
       this._isTarget = this.rx === 'A';
       this._freqHz = this.rx === 'A' ? 14074000 : 14025000;
       this._lastBwHz = this.rx === 'A' ? 2700 : 500;
@@ -310,6 +342,22 @@
       this.ritBadge.hidden = true;
       this.topRowEl.appendChild(this.ritBadge);
 
+      this.muteBtn = document.createElement('button');
+      this.muteBtn.type = 'button';
+      this.muteBtn.className = 'k4-mini-pill k4-vfo-mute';
+      this.muteBtn.dataset.testid = this.rx === 'A' ? 'vfo-a-mute' : 'vfo-b-mute';
+      this.muteBtn.setAttribute('aria-pressed', 'false');
+      this.muteBtn.setAttribute('aria-label', `Mute VFO ${this.rx} audio`);
+      this.muteBtn.title = `Click to mute VFO ${this.rx} audio · Shift+Click to solo VFO ${this.rx}`;
+      this.muteBtn.appendChild(createSpeakerIconSvg());
+      this.muteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (this.onToggleMute) {
+          this.onToggleMute(this.rx, { solo: Boolean(e.shiftKey) });
+        }
+      });
+      this.topRowEl.appendChild(this.muteBtn);
+
       this.lockBtn = document.createElement('button');
       this.lockBtn.type = 'button';
       this.lockBtn.className = 'k4-mini-pill k4-vfo-lock';
@@ -461,7 +509,36 @@
       this.client.tune(this.rx, nextHz, { optimistically: true });
     }
 
-    update(snapshot, targetRx) {
+    syncAudioState(audioDiag) {
+      if (!this.muteBtn) return;
+      const diag = audioDiag && typeof audioDiag === 'object' ? audioDiag : this._lastAudioDiag;
+      if (diag) this._lastAudioDiag = diag;
+      const channelMuted = Boolean(diag && (this.rx === 'B' ? diag.mutedB : diag.mutedA));
+      const globalAudible = Boolean(diag && diag.started && !diag.muted);
+      const subOff = this.rx === 'B' && !this._subRxEnabled;
+      const audible = globalAudible && !channelMuted && !subOff;
+      const sig = `${channelMuted ? 1 : 0}:${audible ? 1 : 0}:${subOff ? 1 : 0}`;
+      if (this._lastCache.audioSig === sig) return;
+      this._lastCache.audioSig = sig;
+      this._channelMuted = channelMuted;
+      this.container.dataset.audioMuted = channelMuted ? 'true' : 'false';
+      this.muteBtn.classList.toggle('is-muted', channelMuted);
+      this.muteBtn.classList.toggle('is-audible', audible);
+      this.muteBtn.classList.toggle('is-sub-off', subOff && !channelMuted);
+      this.muteBtn.setAttribute('aria-pressed', channelMuted ? 'true' : 'false');
+      if (channelMuted) {
+        this.muteBtn.setAttribute('aria-label', `Unmute VFO ${this.rx} audio`);
+        this.muteBtn.title = `VFO ${this.rx} audio muted — click to unmute · Shift+Click to solo VFO ${this.rx}`;
+      } else if (subOff) {
+        this.muteBtn.setAttribute('aria-label', 'Enable Sub RX and listen to VFO B');
+        this.muteBtn.title = 'Sub RX is off — click to enable Sub RX & listen to VFO B · Shift+Click to solo VFO B';
+      } else {
+        this.muteBtn.setAttribute('aria-label', `Mute VFO ${this.rx} audio`);
+        this.muteBtn.title = `Click to mute VFO ${this.rx} audio · Shift+Click to solo VFO ${this.rx}`;
+      }
+    }
+
+    update(snapshot, targetRx, isMobile, audioDiag) {
       const rxState = this.rx === 'A' ? snapshot.rxA : snapshot.rxB;
       if (!rxState) return;
 
@@ -469,6 +546,12 @@
       this._freqHz = freqHz;
       this._locked = Boolean(rxState.locked);
       this._subRxEnabled = Boolean(snapshot.subRxEnabled);
+
+      const resolvedAudioDiag =
+        audioDiag && typeof audioDiag === 'object'
+          ? audioDiag
+          : (isMobile && typeof isMobile === 'object' ? isMobile : null);
+      this.syncAudioState(resolvedAudioDiag);
 
       const isTarget = targetRx === this.rx;
       this._isTarget = isTarget;

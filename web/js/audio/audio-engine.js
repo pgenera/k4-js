@@ -399,6 +399,8 @@
       this._startingPromise = null;
 
       this._muted = opts.muted !== undefined ? Boolean(opts.muted) : true;
+      this._mutedA = false;
+      this._mutedB = false;
       this._gainA = 1.0;
       this._gainB = 1.0;
       this._balance = 0.0;
@@ -481,6 +483,8 @@
         gainB: this._gainB,
         subRxEnabled: this._subRxEnabled,
         muted: this._muted,
+        mutedA: this._mutedA,
+        mutedB: this._mutedB,
         balance: this._balance,
         mixMode: this._mixMode,
       };
@@ -516,6 +520,8 @@
         gainB: 1,
         subRxEnabled: false,
         muted: false,
+        mutedA: false,
+        mutedB: false,
         balance: 0,
         mixMode: 'A.B',
       };
@@ -929,6 +935,8 @@
         gainB: this._gainB,
         subRxEnabled: this._subRxEnabled,
         muted: this._muted,
+        mutedA: this._mutedA,
+        mutedB: this._mutedB,
         balance: this._balance,
         mixMode: this._mixMode,
         maxBufferSamples,
@@ -1407,6 +1415,33 @@
       return this._muted;
     }
 
+    setChannelMuted(rx, muted) {
+      const target = String(rx).toUpperCase() === 'B' ? 'B' : 'A';
+      const next = Boolean(muted);
+      const prev = target === 'B' ? this._mutedB : this._mutedA;
+      if (prev === next) return next;
+      if (target === 'B') {
+        this._mutedB = next;
+      } else {
+        this._mutedA = next;
+      }
+      this._syncWorkletConfig();
+      const diag = this.getDiagnostics();
+      this.emit('channelMute', { rx: target, muted: next }, diag);
+      this.emit('change', diag);
+      this.emit('diagnostics', diag);
+      return next;
+    }
+
+    isChannelMuted(rx) {
+      return String(rx).toUpperCase() === 'B' ? this._mutedB : this._mutedA;
+    }
+
+    toggleChannelMute(rx) {
+      const target = String(rx).toUpperCase() === 'B' ? 'B' : 'A';
+      return this.setChannelMuted(target, !this.isChannelMuted(target));
+    }
+
     setVolume(rx, gain01) {
       const g = Number.isFinite(Number(gain01)) ? clamp(Number(gain01), 0, 1) : 1.0;
       const target = String(rx).toUpperCase();
@@ -1721,6 +1756,8 @@
       mixOpts.gainB = this._gainB;
       mixOpts.subRxEnabled = this._subRxEnabled;
       mixOpts.muted = this._muted;
+      mixOpts.mutedA = this._mutedA;
+      mixOpts.mutedB = this._mutedB;
       mixOpts.balance = this._balance;
       mixOpts.mixMode = this._mixMode;
 
@@ -1739,7 +1776,9 @@
             outL[i] = scratch.left;
             if (outR !== outL) outR[i] = scratch.right;
           } else {
-            const val = this._muted ? 0 : m * this._gainA;
+            const aVal = this._muted || this._mutedA ? 0 : m * this._gainA;
+            const bVal = this._muted || this._mutedB || !this._subRxEnabled ? 0 : s * this._gainB;
+            const val = this._mutedA && !this._mutedB ? bVal : aVal;
             outL[i] = val;
             if (outR !== outL) outR[i] = val;
           }
@@ -1847,6 +1886,10 @@
         started: this._started,
         running: this._started,
         muted: this._muted,
+        mutedA: this._mutedA,
+        mutedB: this._mutedB,
+        gainA: this._gainA,
+        gainB: this._gainB,
         sinkType: this._sinkType,
         encodeMode: this._encodeMode,
         bufferMs: Math.round(this.getBufferMs() * 10) / 10,
@@ -2667,7 +2710,9 @@
         this._subRxEnabled,
         this._balance,
         this._mixMode,
-        weights
+        weights,
+        this._mutedA,
+        this._mutedB
       );
       const wLA = weights[0];
       const wLB = weights[1];
