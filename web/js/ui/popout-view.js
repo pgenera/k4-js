@@ -981,6 +981,7 @@
       this._pwrPendingWatts = null;
       this._pwrSendTimer = 0;
       this._pwrHoldUntil = 0;
+      this._lastTxSwrScale = null;
     }
 
     static isDocumentPipSupported() {
@@ -1116,6 +1117,7 @@
       this._graphHover = null;
       this._graphHoverReadout = null;
       this._lastLiveSparkAt = 0;
+      this._lastTxSwrScale = null;
       const wasOpen = Boolean(this._win);
       this._win = null;
       this._refs = null;
@@ -2053,6 +2055,7 @@
 
       if (samples.length === 0) {
         this._graphHoverReadout = null;
+        this._lastTxSwrScale = null;
         ctx.fillStyle = 'rgba(100, 116, 139, 0.85)';
         ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.textAlign = 'center';
@@ -2100,26 +2103,52 @@
         ctx.stroke();
       }
 
-      // 2. SWR trace (2.0:1 ref + avg line + solid trace)
-      const maxSwrScale = Math.max(3.0, Math.ceil(Math.max(1.5, sparkCycle.peakSwr || 1.5) * 2) / 2);
-      const ySwr = (s) => (cssH - padBot) - clamp((s - 1.0) / (maxSwrScale - 1.0), 0, 1) * plotH;
+      // 2. SWR trace (matches main Telemetry tab Antenna SWR Y-axis auto-scale + 1.5/2.5 thresholds)
+      let swrMin = Infinity;
+      let swrMax = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const s = samples[i].swr;
+        if (s != null && Number.isFinite(s) && s >= 1.0) {
+          if (s < swrMin) swrMin = s;
+          if (s > swrMax) swrMax = s;
+        }
+      }
+      let swrLo = Number.isFinite(swrMin) ? Math.min(swrMin, 1.0) : 1.0;
+      let swrHi = Number.isFinite(swrMax) ? swrMax : 1.5;
+      if (swrHi - swrLo < 0.4) {
+        const mid = (swrHi + swrLo) * 0.5;
+        swrLo = Math.max(1.0, mid - 0.25);
+        swrHi = mid + 0.25;
+      } else {
+        const span = swrHi - swrLo;
+        swrLo = Math.max(1.0, swrLo - span * 0.1);
+        swrHi = swrHi + span * 0.12;
+      }
+      this._lastTxSwrScale = { lo: swrLo, hi: swrHi };
+      const ySwr = (s) => (cssH - padBot) - clamp((s - swrLo) / Math.max(1e-6, swrHi - swrLo), 0, 1) * plotH;
 
-      const y2 = ySwr(2.0);
+      const drawSwrThresh = (val, color) => {
+        if (!Number.isFinite(val) || val < swrLo || val > swrHi) return;
+        const ty = ySwr(val);
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(padX, ty);
+        ctx.lineTo(cssW - padX, ty);
+        ctx.stroke();
+      };
+
       ctx.save();
       if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(padX, y2);
-      ctx.lineTo(cssW - padX, y2);
-      ctx.stroke();
+      drawSwrThresh(1.5, 'rgba(245, 158, 11, 0.45)');
+      drawSwrThresh(2.5, 'rgba(244, 63, 94, 0.55)');
 
       const avg = sparkCycle.avgSwr != null && Number.isFinite(sparkCycle.avgSwr) ? sparkCycle.avgSwr : null;
       const swrColor = avg != null && avg > 2.5 ? '#F43F5E' : (avg != null && avg > 1.5 ? '#F59E0B' : '#22C55E');
       const swrAvgColor = avg != null && avg > 2.5
         ? 'rgba(244, 63, 94, 0.35)'
         : (avg != null && avg > 1.5 ? 'rgba(245, 158, 11, 0.35)' : 'rgba(34, 197, 94, 0.35)');
-      if (avg != null) {
+      if (avg != null && avg >= swrLo && avg <= swrHi) {
         const yAvg = ySwr(avg);
         ctx.strokeStyle = swrAvgColor;
         ctx.beginPath();

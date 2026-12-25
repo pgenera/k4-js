@@ -26,6 +26,21 @@
       this._buildDom();
     }
 
+    static canAutoConnectSaved(opts, storage = K4.storage) {
+      if (!opts || !storage) return false;
+      const wsUrl = String(opts.wsUrl || '').trim();
+      if (!wsUrl || wsUrl.startsWith('demo://')) return false;
+      const savedUrl = String(storage.get('k4.wsUrl', '') || '').trim();
+      if (!savedUrl || savedUrl !== wsUrl) return false;
+      if (storage.get('k4.authRejected', false) === true) return false;
+      if (storage.getSession('k4.manualDisconnect', false) === true) return false;
+      const pw = String(opts.password || '');
+      if (pw.length > 0) return true;
+      const lastAuthUrl = String(storage.get('k4.lastAuthUrl', '') || '').trim();
+      const lastAuthNoPw = storage.get('k4.lastAuthNoPw', false) === true;
+      return lastAuthUrl === wsUrl && lastAuthNoPw;
+    }
+
     _buildDom() {
       const modal = this.modal;
       modal.textContent = '';
@@ -303,6 +318,7 @@
 
     _persistPreferences(opts) {
       if (!K4.storage) return;
+      const prevUrl = String(K4.storage.get('k4.wsUrl', '') || '').trim();
       K4.storage.set('k4.wsUrl', opts.wsUrl);
       K4.storage.set('k4.encodeMode', String(this.emSelect.value));
       K4.storage.set('k4.subprotocol', opts.subprotocolMode);
@@ -314,6 +330,12 @@
       } else {
         K4.storage.set('k4.savedPw', '');
         K4.storage.setSession('k4.sessionPw', '');
+      }
+      K4.storage.set('k4.authRejected', false);
+      K4.storage.removeSession('k4.manualDisconnect');
+      if (prevUrl && prevUrl !== opts.wsUrl) {
+        K4.storage.remove('k4.lastAuthUrl');
+        K4.storage.remove('k4.lastAuthNoPw');
       }
     }
 

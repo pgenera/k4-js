@@ -5484,6 +5484,27 @@
 
       const sparkCanvas = pipDoc.querySelector('[data-testid="pip-tx-sparkline"]');
       assert(Boolean(sparkCanvas) && sparkCanvas.width > 0 && sparkCanvas.height > 0, 'Sparkline canvas rendered with non-zero size');
+      assert(Boolean(pop._lastTxSwrScale), 'TX sparkline computed SWR Y-axis scale');
+      assertEqual(pop._lastTxSwrScale.lo, 1.0, 'SWR Y-axis floors at 1.0:1 like main telemetry tab');
+      assertApprox(pop._lastTxSwrScale.hi, 1.672, 0.01, 'SWR Y-axis adds 12% headroom above 1.6:1 (1.672)');
+
+      // Tightly clustered SWR (1.15:1 only) uses mid +/- 0.25 floored at 1.0 (matches main tab hi - lo < 0.4)
+      const prevLastCycle = state._lastTxCycle;
+      state._lastTxCycle = {
+        startedAt: t0,
+        durationMs: 1200,
+        isAtu: false,
+        version: 999,
+        peakFwdWatts: 50,
+        peakSwr: 1.15,
+        avgSwr: 1.15,
+        samples: [{ t: 0, fwd: 50, swr: 1.15 }, { t: 1000, fwd: 50, swr: 1.15 }],
+      };
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(pop._lastTxSwrScale.lo, 1.0, 'Tight SWR cluster floors at 1.0:1');
+      assertApprox(pop._lastTxSwrScale.hi, 1.325, 0.01, 'Tight SWR cluster (1.15:1) uses mid + 0.25 = 1.325');
+      state._lastTxCycle = prevLastCycle;
+      pop.update(state.getSnapshot(), { muted: false }, true);
 
       // Hover readout on TX sparkline + clear on leave
       const firePointer = (type, offsetX, offsetY) => {
@@ -5581,6 +5602,48 @@
       if (origPip === undefined) delete globalThis.documentPictureInPicture;
       else Object.defineProperty(globalThis, 'documentPictureInPicture', { configurable: true, writable: true, value: origPip });
     }
+  });
+
+  // 64. F5 reserved for browser refresh & ConnectionDialog.canAutoConnectSaved
+  test('F5 is excluded from ClientPrefs macros and ConnectionDialog.canAutoConnectSaved gates refresh auto-login', () => {
+    const K4 = globalThis.K4;
+    assertEqual(K4.ClientPrefs.MACRO_KEYS.includes('F5'), false, 'F5 excluded from ClientPrefs.MACRO_KEYS');
+    assertEqual(K4.ClientPrefs.getMacro('F5'), '', 'getMacro("F5") returns empty string');
+    assertEqual(K4.ClientPrefs.setMacro('F5', 'CQ'), undefined, 'setMacro("F5") refuses to store');
+    assertEqual(K4.ClientPrefs.getMacro('F5'), '', 'F5 remains empty after setMacro attempt');
+
+    const makeStore = (initialLocal = {}, initialSession = {}) => {
+      const local = Object.assign({}, initialLocal);
+      const sess = Object.assign({}, initialSession);
+      return {
+        get: (k, d) => (Object.prototype.hasOwnProperty.call(local, k) ? local[k] : d),
+        set: (k, v) => { local[k] = v; },
+        remove: (k) => { delete local[k]; },
+        getSession: (k, d) => (Object.prototype.hasOwnProperty.call(sess, k) ? sess[k] : d),
+        setSession: (k, v) => { sess[k] = v; },
+        removeSession: (k) => { delete sess[k]; },
+      };
+    };
+
+    const can = K4.ConnectionDialog.canAutoConnectSaved;
+    const url = 'ws://192.168.1.50:9280';
+
+    assertEqual(can({ wsUrl: url, password: 'pw' }, makeStore()), false, 'empty storage refuses auto-login');
+    assertEqual(can({ wsUrl: url, password: 'pw' }, makeStore({ 'k4.wsUrl': url })), true, 'matching saved URL + password allows auto-login');
+    assertEqual(can({ wsUrl: 'ws://192.168.1.99:9280', password: 'pw' }, makeStore({ 'k4.wsUrl': url })), false, 'URL mismatch refuses auto-login');
+    assertEqual(can({ wsUrl: url, password: 'pw' }, makeStore({ 'k4.wsUrl': url, 'k4.authRejected': true })), false, 'authRejected refuses auto-login');
+    assertEqual(can({ wsUrl: url, password: 'pw' }, makeStore({ 'k4.wsUrl': url }, { 'k4.manualDisconnect': true })), false, 'manualDisconnect refuses auto-login');
+    assertEqual(
+      can({ wsUrl: url, password: '' }, makeStore({ 'k4.wsUrl': url, 'k4.lastAuthUrl': url, 'k4.lastAuthNoPw': true })),
+      true,
+      'passwordless previously authenticated URL allows auto-login'
+    );
+    assertEqual(
+      can({ wsUrl: url, password: '' }, makeStore({ 'k4.wsUrl': url, 'k4.lastAuthUrl': url, 'k4.lastAuthNoPw': false })),
+      false,
+      'passwordless URL that previously required password refuses auto-login'
+    );
+    assertEqual(can({ wsUrl: 'demo://band', password: 'pw' }, makeStore({ 'k4.wsUrl': 'demo://band' })), false, 'demo:// URL refuses saved auto-login');
   });
 
   async function runAll() {

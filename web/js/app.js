@@ -670,6 +670,17 @@
           this._hadAuthenticatedSession = true;
           this._manualDisconnect = false;
           this._clearAutoReconnect();
+          if (!this._isDemoMode(conn) && K4.storage) {
+            const authUrl = String(nextWsUrl || (this._lastConnectOpts && this._lastConnectOpts.wsUrl) || '').trim();
+            if (authUrl) {
+              K4.storage.set('k4.wsUrl', authUrl);
+              K4.storage.set('k4.lastAuthUrl', authUrl);
+            }
+            const usedPw = this._lastConnectOpts && this._lastConnectOpts.password ? String(this._lastConnectOpts.password) : '';
+            K4.storage.set('k4.lastAuthNoPw', usedPw.length === 0);
+            K4.storage.set('k4.authRejected', false);
+            K4.storage.removeSession('k4.manualDisconnect');
+          }
           if (this._pendingConnectClose || wasReconnecting) {
             this._pendingConnectClose = false;
             this.connectionDialog.close();
@@ -678,12 +689,32 @@
         } else if (conn && conn.authStatus === 'rejected') {
           this._hadAuthenticatedSession = false;
           this._clearAutoReconnect();
+          if (K4.storage) {
+            K4.storage.set('k4.authRejected', true);
+            K4.storage.remove('k4.lastAuthUrl');
+            K4.storage.remove('k4.lastAuthNoPw');
+          }
+          if (this._pendingConnectClose) {
+            this._pendingConnectClose = false;
+            if (this.connectionDialog && !this.connectionDialog.isOpen()) {
+              this.openConnectionDialog();
+            }
+          }
         } else if (
           (nextStatus === 'error' || nextStatus === 'disconnected') &&
           this._canAutoReconnect(conn) &&
           !this._reconnectTimer
         ) {
           this._scheduleAutoReconnect(false);
+        } else if (
+          (nextStatus === 'error' || nextStatus === 'disconnected') &&
+          this._pendingConnectClose &&
+          !this._manualDisconnect
+        ) {
+          this._pendingConnectClose = false;
+          if (this.connectionDialog && !this.connectionDialog.isOpen()) {
+            this.openConnectionDialog();
+          }
         }
         if (connMetaChanged) {
           this._syncTxMicStandby();
@@ -1220,7 +1251,7 @@
           return;
         }
 
-        if (/^F[1-8]$/.test(e.key)) {
+        if (/^F[1-8]$/.test(e.key) && e.key !== 'F5') {
           e.preventDefault();
           this._executeFnMacro(e.key);
           return;
@@ -1647,6 +1678,14 @@
           // Ignore History API errors on restricted origins.
         }
       }
+      const disableAutoConnect = autoConnect === '0' || autoConnect === 'false';
+      const savedOpts = this.connectionDialog.getOptions();
+      const canAutoLoginSaved =
+        !disableAutoConnect &&
+        K4.ConnectionDialog &&
+        typeof K4.ConnectionDialog.canAutoConnectSaved === 'function' &&
+        K4.ConnectionDialog.canAutoConnectSaved(savedOpts, K4.storage);
+
       if (resumeOpts) {
         this.connect(resumeOpts).catch(() => {
           this.openConnectionDialog();
@@ -1667,6 +1706,10 @@
           opts.password = passwordParam;
         }
         this.connect(opts).catch(() => {
+          this.openConnectionDialog();
+        });
+      } else if (canAutoLoginSaved) {
+        this.connect(savedOpts).catch(() => {
           this.openConnectionDialog();
         });
       } else {
@@ -1749,6 +1792,7 @@
       if (!isAuto) {
         this._manualDisconnect = false;
         this._clearAutoReconnect();
+        if (K4.storage) K4.storage.removeSession('k4.manualDisconnect');
       }
       const finalOpts = Object.assign({}, this.connectionDialog.getOptions(), opts || {});
       this._lastConnectOpts = Object.assign({}, finalOpts);
@@ -1779,6 +1823,7 @@
       this._clearAutoReconnect();
       this._pendingConnectClose = false;
       this._lastConnectOpts = null;
+      if (K4.storage) K4.storage.setSession('k4.manualDisconnect', true);
       this._resetTxSafety();
       this._unmountDemoBar();
       this.client.disconnect();
@@ -2237,6 +2282,7 @@
     }
 
     _executeFnMacro(fnKey) {
+      if (!fnKey || String(fnKey).toUpperCase() === 'F5') return;
       const text = K4.ClientPrefs ? K4.ClientPrefs.getMacro(fnKey) : '';
       if (K4.SettingsPanel && typeof K4.SettingsPanel.executeMacro === 'function') {
         K4.SettingsPanel.executeMacro(text, this.client, (msg, level) => this.toast(msg, level));

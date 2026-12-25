@@ -28,7 +28,7 @@
     { id: 'auto-spot', title: 'Auto Spot CW', sub: 'Zero-beat active VFO on CW signal', tag: 'SPOT', query: 'auto spot' },
     { id: 'span-48', title: 'Span 48 kHz', sub: 'Set panadapter span to 48 kHz', tag: 'SPAN', query: 'span 48k' },
     { id: 'sub-toggle', title: 'Toggle Sub Receiver', sub: 'Enable or disable VFO B Sub RX', tag: 'SUB', query: 'sub' },
-    { id: 'open-settings', title: 'Settings & Preferences', sub: 'Panadapter snap, mouse target, arrow keys, F1–F8 macros', tag: 'SETTINGS', query: 'settings' },
+    { id: 'open-settings', title: 'Settings & Preferences', sub: 'Panadapter snap, mouse target, arrow keys, F1–F4 / F6–F8 macros', tag: 'SETTINGS', query: 'settings' },
     { id: 'open-shortcuts', title: 'Keyboard Shortcuts Reference', sub: 'View K4 single-key shortcuts and macro bindings', tag: 'KEYS', query: 'shortcuts' },
   ];
 
@@ -812,7 +812,7 @@
       if (lower === 'settings' || lower === 'prefs' || lower === 'preferences') {
         return {
           title: 'Open Settings & Preferences',
-          sub: 'Panadapter snap, mouse target, arrow keys, F1–F8 macros',
+          sub: 'Panadapter snap, mouse target, arrow keys, F1–F4 / F6–F8 macros',
           tag: 'SETTINGS',
           run: () => this.onOpenSettings(),
         };

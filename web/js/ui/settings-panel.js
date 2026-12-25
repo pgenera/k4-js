@@ -2,14 +2,13 @@
 (() => {
   const K4 = (globalThis.K4 = globalThis.K4 || {});
 
-  const MACRO_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8'];
+  const MACRO_KEYS = ['F1', 'F2', 'F3', 'F4', 'F6', 'F7', 'F8'];
 
   const DEFAULT_FN_MACROS = Object.freeze({
     F1: 'CQ CQ DE K4 K ',
     F2: 'UR 599 TU ',
     F3: 'DE K4 ',
     F4: '73 TU E E ',
-    F5: 'AGN? ',
     F6: 'QRL? ',
     F7: 'CAT:SP3;',
     F8: 'CAT:AB2;',
@@ -62,7 +61,7 @@
     {
       title: 'CW & Macros',
       items: [
-        { keys: ['F1–F8'], desc: 'Run programmable CW / CAT macro' },
+        { keys: ['F1–F4', 'F6–F8'], desc: 'Run programmable CW / CAT macro (F5 refreshes page)' },
         { keys: ['C'], desc: 'CW Auto-Spot (zero-beat)' },
         { keys: ['Shift+C'], desc: 'Toggle CW Spot sidetone' },
         { keys: ['Enter'], desc: 'Keyer box: send CW / DATA buffer' },
@@ -792,12 +791,12 @@
 
       // 2. Programmable F1-F8 Macros
       const macroSec = el('section', 'k4-settings-section');
-      macroSec.appendChild(el('h3', 'k4-settings-section-title', 'Programmable Macros (F1 – F8)'));
+      macroSec.appendChild(el('h3', 'k4-settings-section-title', 'Programmable Macros (F1–F4, F6–F8)'));
       macroSec.appendChild(
         el(
           'div',
           'k4-settings-desc',
-          'Plain text sends via the CW / DATA keyer; prefix with CAT: (e.g. CAT:SP3;) to execute raw CAT commands.'
+          'Plain text sends via the CW / DATA keyer; prefix with CAT: (e.g. CAT:SP3;) to execute raw CAT commands. F5 is reserved for browser refresh.'
         )
       );
 
