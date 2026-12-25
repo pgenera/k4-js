@@ -64,9 +64,46 @@
     return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`;
   }
 
+  const POWER_PRESETS = [1, 5, 10, 25, 50, 100];
+
   function formatPowerVal(w, range) {
     const val = Math.max(0, Number(w) || 0);
     return (range === 'L' || val < 10) ? `${val.toFixed(1)}W` : `${Math.round(val)}W`;
+  }
+
+  function quantizePower(raw) {
+    if (K4.quantizePowerWatts) return K4.quantizePowerWatts(raw);
+    const c = clamp(Number(raw) || 0.1, 0.1, 110);
+    return c <= 10 ? Math.round(c * 10) / 10 : Math.round(c);
+  }
+
+  function indexToPowerWatts(idx) {
+    const i = clamp(Math.round(Number(idx) || 0), 0, 199);
+    return i <= 99 ? (i + 1) / 10 : i - 89;
+  }
+
+  function powerWattsToIndex(watts) {
+    const w = quantizePower(watts);
+    return w <= 10 ? clamp(Math.round(w * 10) - 1, 0, 99) : clamp(Math.round(w) + 89, 100, 199);
+  }
+
+  function stepPowerWatts(curWatts, dir, shiftKey) {
+    const cur = quantizePower(curWatts);
+    if (dir >= 0) {
+      if (cur < 10) {
+        const step = shiftKey ? 0.1 : (cur < 1 ? 0.1 : 0.5);
+        return quantizePower(Math.min(10, cur + step));
+      }
+      if (cur === 10) return shiftKey ? 15 : 11;
+      return quantizePower(cur + (shiftKey ? 5 : 1));
+    }
+    if (cur > 10) {
+      if (cur === 11) return 10;
+      const next = cur - (shiftKey ? 5 : 1);
+      return next <= 10 ? 10 : quantizePower(next);
+    }
+    const step = shiftKey ? 0.1 : (cur <= 1 ? 0.1 : 0.5);
+    return quantizePower(Math.max(0.1, cur - step));
   }
 
   function formatRxChips(rx, snap) {
@@ -512,27 +549,6 @@
       gap: 3px;
     }
     .pip-tx-section[hidden] { display: none; }
-    .pip-tx-card-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-family: var(--mono);
-      font-size: 9.5px;
-      font-weight: 800;
-      line-height: 1;
-    }
-    .pip-tx-vfo {
-      padding: 1px 5px;
-      border-radius: 3px;
-      color: #FFF7ED;
-      background: #EA580C;
-      border: 1px solid #FB923C;
-    }
-    .pip-tx-tag {
-      letter-spacing: 0.06em;
-      color: #FDBA74;
-    }
-    .pip-tx-tag[data-mode="tune"] { color: #FCD34D; }
     .pip-tx-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -743,6 +759,185 @@
     }
     .pip-tile[data-lvl="warn"] .pip-tile-v { color: var(--amber); }
     .pip-tile[data-lvl="crit"] .pip-tile-v { color: var(--red); }
+    .pip-tile[data-testid="pip-tile-pwr"][data-selected="true"] {
+      border-color: rgba(251, 146, 60, 0.85);
+      background: rgba(251, 146, 60, 0.12);
+    }
+
+    /* Inline TX Power Control Deck */
+    .pip-spark-card[data-mode="pwr"] { border-color: rgba(251, 146, 60, 0.45); }
+    .pip-spark-back[hidden] { display: none; }
+    .pip-spark-swr[data-lvl="accent"] { color: var(--cyan); }
+    .pip-spark-canvas-wrap[hidden] { display: none; }
+    .pip-pwr-deck {
+      flex: 1;
+      min-height: 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+    }
+    .pip-pwr-deck[hidden] { display: none; }
+    .pip-pwr-presets {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 3px;
+    }
+    .pip-pwr-preset {
+      appearance: none;
+      height: 16px;
+      padding: 0;
+      border-radius: 3px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(148, 163, 184, 0.08);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease;
+    }
+    .pip-pwr-preset:hover:not(:disabled) {
+      color: var(--text);
+      border-color: rgba(251, 146, 60, 0.55);
+      background: rgba(251, 146, 60, 0.12);
+    }
+    .pip-pwr-preset[data-active="true"] {
+      color: #FFF7ED;
+      border-color: rgba(251, 146, 60, 0.9);
+      background: rgba(234, 88, 12, 0.72);
+    }
+    .pip-pwr-preset[data-range="L"]:hover:not(:disabled) {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .pip-pwr-preset[data-range="L"][data-active="true"] {
+      color: #E0F2FE;
+      border-color: rgba(56, 189, 248, 0.9);
+      background: rgba(2, 132, 199, 0.72);
+    }
+    .pip-pwr-preset:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .pip-pwr-slider-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      height: 18px;
+    }
+    .pip-pwr-step {
+      appearance: none;
+      width: 20px;
+      height: 16px;
+      padding: 0;
+      border-radius: 3px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      background: rgba(148, 163, 184, 0.1);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      flex: 0 0 auto;
+    }
+    .pip-pwr-step:hover:not(:disabled) {
+      border-color: rgba(251, 146, 60, 0.6);
+      background: rgba(251, 146, 60, 0.15);
+    }
+    .pip-pwr-step:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .pip-pwr-slider-wrap {
+      position: relative;
+      flex: 1;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+    .pip-pwr-rail {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 5px;
+      border-radius: 3px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .pip-pwr-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #F59E0B 0%, #FB923C 100%);
+    }
+    .pip-pwr-fill[data-range="L"] {
+      background: linear-gradient(90deg, #0284C7 0%, #38BDF8 100%);
+    }
+    .pip-pwr-midtick {
+      position: absolute;
+      left: 50%;
+      top: 2px;
+      bottom: 2px;
+      width: 1px;
+      background: rgba(241, 245, 249, 0.42);
+      pointer-events: none;
+    }
+    .pip-pwr-range {
+      position: relative;
+      width: 100%;
+      height: 18px;
+      margin: 0;
+      background: transparent;
+      appearance: none;
+      -webkit-appearance: none;
+      cursor: pointer;
+      z-index: 1;
+    }
+    .pip-pwr-range:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .pip-pwr-range::-webkit-slider-runnable-track {
+      height: 5px;
+      background: transparent;
+      border-radius: 3px;
+    }
+    .pip-pwr-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      margin-top: -3.5px;
+      border-radius: 50%;
+      background: #F8FAFC;
+      border: 2px solid #FB923C;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+    .pip-pwr-range[data-range="L"]::-webkit-slider-thumb {
+      border-color: #38BDF8;
+    }
+    .pip-pwr-range::-moz-range-track {
+      height: 5px;
+      background: transparent;
+      border-radius: 3px;
+    }
+    .pip-pwr-range::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #F8FAFC;
+      border: 2px solid #FB923C;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+    }
+    .pip-pwr-range[data-range="L"]::-moz-range-thumb {
+      border-color: #38BDF8;
+    }
   `;
 
   /**
@@ -759,6 +954,7 @@
       this._onPttEnd = typeof opts.onPttEnd === 'function' ? opts.onPttEnd : null;
       this._onAtuTune = typeof opts.onAtuTune === 'function' ? opts.onAtuTune : null;
       this._onCycleAntenna = typeof opts.onCycleAntenna === 'function' ? opts.onCycleAntenna : null;
+      this._onSetPower = typeof opts.onSetPower === 'function' ? opts.onSetPower : null;
       this._getSensorHistory = typeof opts.getSensorHistory === 'function' ? opts.getSensorHistory : null;
       this._onStepVfo = typeof opts.onStepVfo === 'function' ? opts.onStepVfo : null;
       this._onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : null;
@@ -778,6 +974,13 @@
       this._graphHover = null;
       this._graphHoverReadout = null;
       this._lastLiveSparkAt = 0;
+      this._pwrDragging = false;
+      this._pwrDraftWatts = null;
+      this._pwrLastSentAt = 0;
+      this._pwrLastSentWatts = null;
+      this._pwrPendingWatts = null;
+      this._pwrSendTimer = 0;
+      this._pwrHoldUntil = 0;
     }
 
     static isDocumentPipSupported() {
@@ -836,11 +1039,71 @@
       }
     }
 
+    _clearPowerTimer() {
+      if (this._pwrSendTimer) {
+        clearTimeout(this._pwrSendTimer);
+        this._pwrSendTimer = 0;
+      }
+    }
+
+    _currentPowerWatts() {
+      if (this._pwrDraftWatts !== null && (this._pwrDragging || Date.now() < this._pwrHoldUntil)) {
+        return this._pwrDraftWatts;
+      }
+      const snap = this._lastSnapshot || this._getSnapshot() || {};
+      return quantizePower(snap.powerWatts !== undefined ? snap.powerWatts : snap.txPowerWatts);
+    }
+
+    _emitPower(rawWatts, immediate = false) {
+      if (!this._onSetPower) return;
+      const w = quantizePower(rawWatts);
+      const now = Date.now();
+      this._pwrDraftWatts = w;
+      this._pwrHoldUntil = now + 350;
+
+      const sendNow = (val) => {
+        const ts = Date.now();
+        if (this._pwrLastSentWatts === val && (ts - this._pwrLastSentAt < 150)) return;
+        this._pwrLastSentWatts = val;
+        this._pwrLastSentAt = ts;
+        this._pwrPendingWatts = null;
+        this._onSetPower(val);
+      };
+
+      if (immediate) {
+        this._clearPowerTimer();
+        sendNow(w);
+        return;
+      }
+
+      if (now - this._pwrLastSentAt >= 80) {
+        this._clearPowerTimer();
+        sendNow(w);
+        return;
+      }
+
+      this._pwrPendingWatts = w;
+      if (!this._pwrSendTimer) {
+        const wait = Math.max(10, 80 - (now - this._pwrLastSentAt));
+        this._pwrSendTimer = setTimeout(() => {
+          this._pwrSendTimer = 0;
+          if (!this.isOpen() || this._pwrPendingWatts === null) return;
+          sendNow(this._pwrPendingWatts);
+        }, wait);
+      }
+    }
+
     _teardownRefs() {
       if (this._pttHeld) {
         this._pttHeld = false;
         if (this._onPttEnd) this._onPttEnd();
       }
+      this._clearPowerTimer();
+      this._pwrDragging = false;
+      this._pwrDraftWatts = null;
+      this._pwrPendingWatts = null;
+      this._pwrLastSentWatts = null;
+      this._pwrHoldUntil = 0;
       if (this._rafId && this._win && typeof this._win.cancelAnimationFrame === 'function') {
         try {
           this._win.cancelAnimationFrame(this._rafId);
@@ -889,6 +1152,7 @@
       const dot = el('span', 'pip-dot');
       const host = el('span', 'pip-host', 'Disconnected');
       const statePill = el('span', 'pip-state-pill', 'RX');
+      statePill.dataset.testid = 'pip-state-pill';
       const utcEl = el('span', 'pip-utc', '--:--Z');
       utcEl.dataset.testid = 'pip-utc';
       statusWrap.append(dot, host, statePill, utcEl);
@@ -1022,10 +1286,6 @@
       const txSection = el('div', 'pip-tx-section');
       txSection.dataset.testid = 'pip-tx-section';
       txSection.hidden = true;
-      const txCardHead = el('div', 'pip-tx-card-head');
-      const txVfoLabel = el('span', 'pip-tx-vfo', 'TX A');
-      const txTag = el('span', 'pip-tx-tag', 'ON AIR');
-      txCardHead.append(txVfoLabel, txTag);
 
       const txGrid = el('div', 'pip-tx-grid');
       txGrid.dataset.testid = 'pip-tx-meters';
@@ -1052,7 +1312,7 @@
         alc: makeTxBar('alc', 'ALC', 'pip-tx-fill--alc', true),
         cmp: makeTxBar('cmp', 'CMP', 'pip-tx-fill--cmp', false),
       };
-      txSection.append(txCardHead, txGrid);
+      txSection.appendChild(txGrid);
 
       meterCard.append(sSection, txSection);
 
@@ -1094,8 +1354,8 @@
           },
         }),
         pwr: makeTile('pwr', 'TX SET', {
-          title: 'Click to view TX Power & SWR graph',
-          onClick: () => selectGraph('tx', false),
+          title: 'Click to adjust TX power (0.1–110 W)',
+          onClick: () => selectGraph('pwr', true),
         }),
         swr: makeTile('swr', 'SWR', {
           title: 'Click to view TX Power & SWR graph',
@@ -1174,7 +1434,100 @@
         this._renderNow();
       });
       sparkCanvasWrap.appendChild(sparkCanvas);
-      sparkCard.append(sparkHead, sparkCanvasWrap);
+
+      // Inline TX Power Control Deck (occupies sparkCard slot when TX SET is selected)
+      const pwrDeck = el('div', 'pip-pwr-deck');
+      pwrDeck.dataset.testid = 'pip-pwr-deck';
+      pwrDeck.hidden = true;
+
+      const pwrPresetsWrap = el('div', 'pip-pwr-presets');
+      const pwrPresets = POWER_PRESETS.map((w) => {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'pip-pwr-preset';
+        b.textContent = `${w}W`;
+        b.dataset.watts = String(w);
+        b.dataset.range = w <= 10 ? 'L' : 'H';
+        b.dataset.testid = `pip-pwr-preset-${w}`;
+        b.addEventListener('click', () => {
+          if (b.disabled) return;
+          this._emitPower(w, true);
+          this._renderNow();
+        });
+        pwrPresetsWrap.appendChild(b);
+        return { watts: w, btn: b };
+      });
+
+      const pwrSliderRow = el('div', 'pip-pwr-slider-row');
+      const makeStepBtn = (label, dir, testid, title) => {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'pip-pwr-step';
+        b.textContent = label;
+        b.dataset.testid = testid;
+        b.title = title;
+        b.addEventListener('click', (e) => {
+          if (b.disabled) return;
+          const next = stepPowerWatts(this._currentPowerWatts(), dir, Boolean(e.shiftKey));
+          this._emitPower(next, true);
+          this._renderNow();
+        });
+        return b;
+      };
+      const pwrDecBtn = makeStepBtn('−', -1, 'pip-pwr-dec', 'Decrease TX power (Shift: fine)');
+      const pwrIncBtn = makeStepBtn('+', 1, 'pip-pwr-inc', 'Increase TX power (Shift: fine)');
+
+      const pwrSliderWrap = el('div', 'pip-pwr-slider-wrap');
+      const pwrRail = el('div', 'pip-pwr-rail');
+      const pwrFill = el('div', 'pip-pwr-fill');
+      pwrRail.appendChild(pwrFill);
+      const pwrMidtick = el('div', 'pip-pwr-midtick');
+      const pwrRange = doc.createElement('input');
+      pwrRange.type = 'range';
+      pwrRange.className = 'pip-pwr-range';
+      pwrRange.min = '0';
+      pwrRange.max = '199';
+      pwrRange.step = '1';
+      pwrRange.setAttribute('aria-label', 'TX Power');
+      pwrRange.dataset.testid = 'pip-pwr-slider';
+      pwrRange.addEventListener('pointerdown', () => {
+        this._pwrDragging = true;
+      });
+      pwrRange.addEventListener('input', () => {
+        if (pwrRange.disabled) return;
+        this._emitPower(indexToPowerWatts(pwrRange.value), false);
+        this._renderNow();
+      });
+      pwrRange.addEventListener('change', () => {
+        this._pwrDragging = false;
+        if (pwrRange.disabled) return;
+        this._emitPower(indexToPowerWatts(pwrRange.value), true);
+        this._renderNow();
+      });
+      const finishPwrDrag = () => {
+        if (!this._pwrDragging) return;
+        this._pwrDragging = false;
+        if (!pwrRange.disabled) {
+          this._emitPower(indexToPowerWatts(pwrRange.value), true);
+          this._renderNow();
+        }
+      };
+      pwrRange.addEventListener('pointerup', finishPwrDrag);
+      pwrRange.addEventListener('pointercancel', finishPwrDrag);
+
+      pwrSliderWrap.append(pwrRail, pwrMidtick, pwrRange);
+      pwrSliderRow.append(pwrDecBtn, pwrSliderWrap, pwrIncBtn);
+
+      pwrDeck.addEventListener('wheel', (e) => {
+        if (pwrRange.disabled) return;
+        e.preventDefault();
+        const next = stepPowerWatts(this._currentPowerWatts(), e.deltaY < 0 ? 1 : -1, Boolean(e.shiftKey));
+        this._emitPower(next, true);
+        this._renderNow();
+      }, { passive: false });
+
+      pwrDeck.append(pwrPresetsWrap, pwrSliderRow);
+      sparkCard.append(sparkHead, sparkCanvasWrap, pwrDeck);
 
       root.append(head, vfoCard, meterCard, sparkCard, metricsGrid);
       doc.body.appendChild(root);
@@ -1184,8 +1537,9 @@
         root,
         meterCard,
         sSection, sBlocks, sBlockA, sBlockB,
-        txSection, txVfoLabel, txTag,
-        sparkTitle, sparkBackBtn, sparkPwr, sparkSwr, sparkCanvas,
+        txSection,
+        sparkCard, sparkTitle, sparkBackBtn, sparkPwr, sparkSwr, sparkCanvasWrap, sparkCanvas,
+        pwrDeck, pwrPresets, pwrDecBtn, pwrIncBtn, pwrRange, pwrFill,
         dot, host, statePill, utcEl, muteBtn, atuBtn, pttBtn,
         vfoAFreq, modeBadge, bwBadge, splitBadge, ritBadge, xitBadge,
         vfoBRow, vfoBFreq, vfoBMeta, rxChips,
@@ -1197,6 +1551,11 @@
       win.addEventListener('pagehide', onClose, { once: true });
       win.addEventListener('beforeunload', onClose, { once: true });
       win.addEventListener('blur', releasePtt);
+      win.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this._selectedGraph === 'pwr') {
+          selectGraph('tx', false);
+        }
+      });
       win.addEventListener('resize', () => {
         this._lastSparkKey = '';
         if (this.isOpen()) this._renderNow();
@@ -1359,11 +1718,6 @@
           r.sBlockB.ovf.hidden = true;
         }
       } else {
-        const txTagMode = (atuTuning || (txActive && isTest)) ? 'tune' : 'tx';
-        r.txVfoLabel.textContent = split ? 'TX B' : 'TX A';
-        r.txTag.dataset.mode = txTagMode;
-        r.txTag.textContent = atuTuning ? 'ATU TUNE' : (txActive && isTest ? 'TX TEST' : 'ON AIR');
-
         const shownPwr = (isTest && txActive) ? 0 : fwd;
         r.txBars.pwr.v.textContent = (isTest && txActive)
           ? '0.0W'
@@ -1412,13 +1766,24 @@
         ? 'Antenna switching disabled during TX'
         : 'Click to cycle TX antenna (ANT 1 → 2 → 3)';
 
-      // TX SET tile
-      r.tiles.pwr.v.textContent = snap.txInhibit ? 'INHIB' : (isTest ? 'TEST' : formatPowerVal(powerWatts, powerRange));
+      // TX SET tile (optimistic while dragging or waiting for PC echo)
+      const nowWall = Date.now();
+      const useDraftPwr = this._pwrDraftWatts !== null && (this._pwrDragging || nowWall < this._pwrHoldUntil);
+      if (!useDraftPwr && this._pwrDraftWatts !== null) this._pwrDraftWatts = null;
+      const shownPowerWatts = useDraftPwr ? this._pwrDraftWatts : powerWatts;
+      const shownPowerRange = useDraftPwr ? (shownPowerWatts <= 10 ? 'L' : 'H') : powerRange;
+      const shownQrp = shownPowerRange === 'L' || (shownPowerWatts > 0 && shownPowerWatts <= 10);
+      const canSetPower = connected && !isDemo && snap.txPosture !== 'rx-only' && !atuTuning && Boolean(this._onSetPower);
+
+      r.tiles.pwr.v.textContent = snap.txInhibit ? 'INHIB' : (isTest ? 'TEST' : formatPowerVal(shownPowerWatts, shownPowerRange));
       r.tiles.pwr.tile.dataset.lvl = snap.txInhibit ? 'crit' : (isTest ? 'warn' : 'ok');
       r.tiles.pwr.sub.textContent = pkFwd > 0
         ? `pk ${pkFwd >= 10 ? Math.round(pkFwd) : pkFwd.toFixed(1)}W`
-        : (qrp ? 'QRP' : 'QRO');
+        : (shownQrp ? 'QRP' : 'QRO');
       r.tiles.pwr.sub.dataset.tone = isTest ? 'warn' : '';
+      r.tiles.pwr.tile.title = snap.txPosture === 'rx-only'
+        ? 'TX power locked in RX-only mode (click to view)'
+        : (atuTuning ? 'TX power locked during ATU tune' : 'Click to adjust TX power (0.1–110 W)');
 
       // SWR tile (in RX prefer avg SWR from last TX cycle; in TX show live SWR)
       const lastCycle = snap.lastTxCycle || null;
@@ -1488,17 +1853,68 @@
 
       // Highlight selected graph tile(s)
       const g = this._selectedGraph || 'tx';
-      r.tiles.pwr.tile.dataset.selected = g === 'tx' ? 'true' : 'false';
+      r.tiles.pwr.tile.dataset.selected = g === 'pwr' ? 'true' : 'false';
       r.tiles.swr.tile.dataset.selected = g === 'tx' ? 'true' : 'false';
       r.tiles.rtt.tile.dataset.selected = g === 'rtt' ? 'true' : 'false';
       r.tiles.volts.tile.dataset.selected = g === 'vs' ? 'true' : 'false';
       r.tiles.amps.tile.dataset.selected = g === 'is' ? 'true' : 'false';
       r.tiles.pa.tile.dataset.selected = g === 'pt' ? 'true' : 'false';
       r.tiles.sys.tile.dataset.selected = g === 'sys' ? 'true' : 'false';
+      r.sparkCard.dataset.mode = g === 'pwr' ? 'pwr' : 'graph';
+      r.sparkCanvasWrap.hidden = g === 'pwr';
+      r.pwrDeck.hidden = g !== 'pwr';
       r.sparkBackBtn.hidden = g === 'tx';
 
-      // Graph Card Dispatch
-      if (g === 'tx') {
+      // Graph / Power Deck Card Dispatch
+      if (g === 'pwr') {
+        const clampedW = quantizePower(shownPowerWatts);
+        const rangeChar = clampedW <= 10 ? 'L' : 'H';
+        const idx = powerWattsToIndex(clampedW);
+        r.sparkTitle.textContent = 'TX POWER';
+        r.sparkPwr.textContent = formatPowerVal(clampedW, rangeChar);
+        r.sparkPwr.style.color = rangeChar === 'L' ? '#38BDF8' : '#FB923C';
+
+        if (!connected) {
+          r.sparkSwr.textContent = 'OFFLINE';
+          r.sparkSwr.dataset.lvl = 'muted';
+        } else if (isDemo) {
+          r.sparkSwr.textContent = 'DEMO';
+          r.sparkSwr.dataset.lvl = 'muted';
+        } else if (snap.txPosture === 'rx-only') {
+          r.sparkSwr.textContent = 'RX ONLY';
+          r.sparkSwr.dataset.lvl = 'warn';
+        } else if (atuTuning) {
+          r.sparkSwr.textContent = 'ATU ACTIVE';
+          r.sparkSwr.dataset.lvl = 'warn';
+        } else if (snap.txInhibit) {
+          r.sparkSwr.textContent = 'INHIBIT';
+          r.sparkSwr.dataset.lvl = 'crit';
+        } else if (txActive && isTest) {
+          r.sparkSwr.textContent = 'TX TEST';
+          r.sparkSwr.dataset.lvl = 'warn';
+        } else if (txActive) {
+          r.sparkSwr.textContent = `OUT ${fwd >= 10 ? Math.round(fwd) : fwd.toFixed(1)}W`;
+          r.sparkSwr.dataset.lvl = 'warn';
+        } else {
+          r.sparkSwr.textContent = rangeChar === 'L' ? 'QRP · 0.1–10W' : 'QRO · 11–110W';
+          r.sparkSwr.dataset.lvl = rangeChar === 'L' ? 'accent' : 'muted';
+        }
+
+        if (!this._pwrDragging) {
+          r.pwrRange.value = String(idx);
+        }
+        r.pwrRange.disabled = !canSetPower;
+        r.pwrRange.dataset.range = rangeChar;
+        r.pwrFill.style.width = `${((idx / 199) * 100).toFixed(1)}%`;
+        r.pwrFill.dataset.range = rangeChar;
+        r.pwrDecBtn.disabled = !canSetPower || clampedW <= 0.1;
+        r.pwrIncBtn.disabled = !canSetPower || clampedW >= 110;
+        for (let i = 0; i < r.pwrPresets.length; i++) {
+          const p = r.pwrPresets[i];
+          p.btn.disabled = !canSetPower;
+          p.btn.dataset.active = Math.abs(clampedW - p.watts) < 0.05 ? 'true' : 'false';
+        }
+      } else if (g === 'tx') {
         const activeCycle =
           snap.activeTxCycle && Array.isArray(snap.activeTxCycle.samples) && snap.activeTxCycle.samples.length > 0
             ? snap.activeTxCycle

@@ -6,8 +6,8 @@
   // Stamped automatically by .github/workflows/deploy-demo.yml on deploy
   // (and updated in-repo for direct static checkouts).
   const BUILD_INFO = Object.freeze({
-    commit: 'pip-interactive',
-    builtAt: '2026-12-25T14:31:00Z',
+    commit: 'pip-tx-pwr',
+    builtAt: '2026-12-25T14:52:00Z',
   });
 
   function formatBuildLabel(info) {

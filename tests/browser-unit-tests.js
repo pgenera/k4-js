@@ -5366,6 +5366,7 @@
     let mutedToggled = 0;
     let atuClicked = 0;
     let antCycled = 0;
+    const powerSetCalls = [];
     const pop = new K4.PopoutView({
       getSnapshot: () => state.getSnapshot(),
       getAudioDiag: () => ({ muted: false, running: true, encodeMode: 2, bufferMs: 42 }),
@@ -5373,6 +5374,10 @@
       onToggleMute: () => { mutedToggled += 1; },
       onAtuTune: () => { atuClicked += 1; },
       onCycleAntenna: () => { antCycled += 1; },
+      onSetPower: (w) => {
+        powerSetCalls.push(w);
+        state.applyParsedCat(K4.CatCodec.parseCommand(K4.CatCodec.builders.power(w)));
+      },
       onPttStart: () => {},
       onPttEnd: () => {},
       onStateChange: (v) => { openState = v; },
@@ -5451,6 +5456,9 @@
       pop.update(state.getSnapshot(), { muted: false }, true);
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, true, 'S-meter section hidden during TX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, false, 'TX section visible during TX');
+      assertEqual(pipDoc.querySelector('.pip-tx-card-head'), null, 'No duplicate TX header row in meter card');
+      assertEqual(pipDoc.querySelector('.pip-tx-vfo'), null, 'No duplicate TX A/B badge in meter card');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-state-pill"]').textContent, 'TX', 'Top header state pill shows TX');
       assertEqual(antTile.disabled, true, 'ANT tile disabled during TX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-pwr"]').textContent, '100W', 'TX PWR renders 100W');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-swr"]').textContent, '1.60:1', 'TX SWR renders 1.60:1');
@@ -5511,6 +5519,57 @@
       pipDoc.querySelector('[data-testid="pip-spark-back"]').click();
       assert(pipDoc.querySelector('[data-testid="pip-spark-title"]').textContent.includes('LAST TX'), 'Back button returns to LAST TX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-spark-back"]').hidden, true, 'TX back button hidden on TX sparkline');
+
+      // TX Power Control Deck (inline in sparkCard slot)
+      const pwrTile = pipDoc.querySelector('[data-testid="pip-tile-pwr"]');
+      const pwrDeck = pipDoc.querySelector('[data-testid="pip-pwr-deck"]');
+      const pwrSlider = pipDoc.querySelector('[data-testid="pip-pwr-slider"]');
+      const pwrInc = pipDoc.querySelector('[data-testid="pip-pwr-inc"]');
+      const pwrDec = pipDoc.querySelector('[data-testid="pip-pwr-dec"]');
+      const preset5 = pipDoc.querySelector('[data-testid="pip-pwr-preset-5"]');
+      const preset10 = pipDoc.querySelector('[data-testid="pip-pwr-preset-10"]');
+
+      pwrTile.click();
+      assertEqual(pwrTile.dataset.selected, 'true', 'TX SET tile marked selected when power deck open');
+      assertEqual(pwrDeck.hidden, false, 'TX power deck shown on TX SET click');
+      assertEqual(sparkCanvas.parentNode.hidden, true, 'Sparkline canvas wrap hidden when power deck open');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-spark-back"]').hidden, false, 'Back button shown in TX power deck');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-spark-title"]').textContent, 'TX POWER', 'Header switches to TX POWER');
+
+      preset5.click();
+      assertEqual(powerSetCalls[powerSetCalls.length - 1], 5, '5W preset invokes onSetPower(5)');
+      assertEqual(state.getSnapshot().powerWatts, 5, 'State powerWatts updated to 5W');
+      assertEqual(preset5.dataset.active, 'true', '5W preset marked active');
+      assertEqual(pwrSlider.value, '49', 'Dual-scale slider maps 5.0W to index 49');
+
+      pwrInc.click();
+      assertEqual(state.getSnapshot().powerWatts, 5.5, '+ button steps 5.0W -> 5.5W');
+      preset10.click();
+      assertEqual(state.getSnapshot().powerWatts, 10, '10W preset sets 10W');
+      pwrInc.click();
+      assertEqual(state.getSnapshot().powerWatts, 11, '+ button crosses QRP->QRO (10W -> 11W)');
+      pwrDec.click();
+      assertEqual(state.getSnapshot().powerWatts, 10, '- button crosses QRO->QRP (11W -> 10W)');
+
+      pwrSlider.value = '139';
+      pwrSlider.dispatchEvent(new Event('change'));
+      assertEqual(powerSetCalls[powerSetCalls.length - 1], 50, 'Slider index 139 sets 50W');
+      assert(pwrTile.textContent.includes('50W'), 'TX SET tile reflects 50W');
+
+      state.updateTxSafety({ txPosture: 'rx-only' }, 'txPosture');
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(pwrSlider.disabled, true, 'TX power slider disabled in rx-only posture');
+      assertEqual(preset5.disabled, true, 'TX power presets disabled in rx-only posture');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-spark-swr"]').textContent, 'RX ONLY', 'Power deck status shows RX ONLY');
+      state.updateTxSafety({ txPosture: 'tx-armed' }, 'txPosture');
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(pwrSlider.disabled, false, 'TX power slider re-enabled in tx-armed posture');
+      assertEqual(preset5.disabled, false, 'TX power presets re-enabled in tx-armed posture');
+
+      pwrTile.click();
+      assertEqual(pwrDeck.hidden, true, 'Clicking TX SET again closes power deck');
+      assertEqual(sparkCanvas.parentNode.hidden, false, 'Sparkline canvas wrap restored');
+      assert(pipDoc.querySelector('[data-testid="pip-spark-title"]').textContent.includes('LAST TX'), 'Returns to LAST TX title');
 
       pipDoc.querySelector('[data-testid="pip-mute-btn"]').click();
       assertEqual(mutedToggled, 1, 'Mute button invokes callback');

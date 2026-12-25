@@ -870,6 +870,15 @@
                   this.client.setTxAntenna((cur % 3) + 1);
                 }
               },
+              onSetPower: (watts) => {
+                const w =
+                  typeof K4.quantizePowerWatts === 'function'
+                    ? K4.quantizePowerWatts(watts)
+                    : watts;
+                if (typeof this.client.setPowerWatts === 'function') {
+                  this.client.setPowerWatts(w);
+                }
+              },
               onStepVfo: (rx, dir, fine) => {
                 const snap = this._getSnapshot();
                 const cur = rx === 'B' ? snap.rxB.freqHz : snap.rxA.freqHz;
