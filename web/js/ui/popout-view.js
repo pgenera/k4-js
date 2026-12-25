@@ -981,7 +981,9 @@
       this._pwrPendingWatts = null;
       this._pwrSendTimer = 0;
       this._pwrHoldUntil = 0;
+      this._liveSparkTimer = 0;
       this._lastTxSwrScale = null;
+      this._lastTxSwrSegments = null;
     }
 
     static isDocumentPipSupported() {
@@ -1094,12 +1096,20 @@
       }
     }
 
+    _clearLiveSparkTimer() {
+      if (this._liveSparkTimer) {
+        clearTimeout(this._liveSparkTimer);
+        this._liveSparkTimer = 0;
+      }
+    }
+
     _teardownRefs() {
       if (this._pttHeld) {
         this._pttHeld = false;
         if (this._onPttEnd) this._onPttEnd();
       }
       this._clearPowerTimer();
+      this._clearLiveSparkTimer();
       this._pwrDragging = false;
       this._pwrDraftWatts = null;
       this._pwrPendingWatts = null;
@@ -1118,6 +1128,7 @@
       this._graphHoverReadout = null;
       this._lastLiveSparkAt = 0;
       this._lastTxSwrScale = null;
+      this._lastTxSwrSegments = null;
       const wasOpen = Boolean(this._win);
       this._win = null;
       this._refs = null;
@@ -1950,8 +1961,16 @@
         }
         const nowMs = Date.now();
         if (!this._graphHover && isLive && (nowMs - this._lastLiveSparkAt < 100)) {
+          if (!this._liveSparkTimer) {
+            const wait = Math.max(15, 100 - (nowMs - this._lastLiveSparkAt));
+            this._liveSparkTimer = setTimeout(() => {
+              this._liveSparkTimer = 0;
+              if (this.isOpen()) this._renderNow();
+            }, wait);
+          }
           return;
         }
+        this._clearLiveSparkTimer();
         if (isLive) this._lastLiveSparkAt = nowMs;
         this._drawTxSparkline(sparkCycle, isLive, qrp);
       } else {
@@ -2024,7 +2043,7 @@
       const bucket = isLive ? Math.floor(elapsedMs / 100) : 0;
       const hv = this._graphHover;
       const hvKey = hv ? `${Math.round(hv.x)},${Math.round(hv.y)}` : '-';
-      const key = `tx|${sparkCycle ? sparkCycle.version : 'empty'}|${bucket}|${cssW}x${cssH}|${qrp ? 1 : 0}|${hvKey}`;
+      const key = `tx|${isLive ? 1 : 0}|${sparkCycle ? sparkCycle.version : 'empty'}|${bucket}|${cssW}x${cssH}|${qrp ? 1 : 0}|${hvKey}`;
       if (key === this._lastSparkKey) return;
       this._lastSparkKey = key;
 
@@ -2056,6 +2075,7 @@
       if (samples.length === 0) {
         this._graphHoverReadout = null;
         this._lastTxSwrScale = null;
+        this._lastTxSwrSegments = null;
         ctx.fillStyle = 'rgba(100, 116, 139, 0.85)';
         ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.textAlign = 'center';
@@ -2158,38 +2178,58 @@
       }
       ctx.restore();
 
+      // Group valid SWR samples into runs; bridge short inter-packet gaps (<= 450ms)
+      // and render isolated single-point runs as dots so brief syllables/CW elements never vanish.
+      const swrRuns = [];
+      let curRun = null;
       let validCount = 0;
-      let lastValidX = 0;
-      let lastValidY = 0;
-      ctx.strokeStyle = swrColor;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      let penDown = false;
+      let lastPt = null;
       for (let i = 0; i < n; i++) {
         const s = samples[i].swr;
         if (s != null && Number.isFinite(s) && s >= 1.0) {
-          const x = xForT(samples[i].t);
-          const y = ySwr(s);
-          if (!penDown) {
-            ctx.moveTo(x, y);
-            penDown = true;
+          const pt = { t: Number(samples[i].t) || 0, x: xForT(samples[i].t), y: ySwr(s) };
+          if (!curRun || (pt.t - curRun[curRun.length - 1].t) > 450) {
+            curRun = [pt];
+            swrRuns.push(curRun);
           } else {
-            ctx.lineTo(x, y);
+            curRun.push(pt);
           }
           validCount++;
-          lastValidX = x;
-          lastValidY = y;
-        } else {
-          penDown = false;
+          lastPt = pt;
         }
       }
-      if (validCount > 1) {
-        ctx.stroke();
-      } else if (validCount === 1) {
-        ctx.fillStyle = swrColor;
+      this._lastTxSwrSegments = { runs: swrRuns.length, drawnPoints: validCount };
+      if (swrRuns.length > 0) {
+        ctx.strokeStyle = swrColor;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(lastValidX, lastValidY, 2.2, 0, Math.PI * 2);
-        ctx.fill();
+        let hasLine = false;
+        for (let rIdx = 0; rIdx < swrRuns.length; rIdx++) {
+          const run = swrRuns[rIdx];
+          if (run.length >= 2) {
+            ctx.moveTo(run[0].x, run[0].y);
+            for (let j = 1; j < run.length; j++) {
+              ctx.lineTo(run[j].x, run[j].y);
+            }
+            hasLine = true;
+          }
+        }
+        if (hasLine) ctx.stroke();
+
+        ctx.fillStyle = swrColor;
+        for (let rIdx = 0; rIdx < swrRuns.length; rIdx++) {
+          const run = swrRuns[rIdx];
+          if (run.length === 1) {
+            ctx.beginPath();
+            ctx.arc(run[0].x, run[0].y, 2.0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (isLive && lastPt) {
+          ctx.beginPath();
+          ctx.arc(lastPt.x, lastPt.y, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Corner time labels

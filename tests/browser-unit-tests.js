@@ -5646,6 +5646,85 @@
     assertEqual(can({ wsUrl: 'demo://band', password: 'pw' }, makeStore({ 'k4.wsUrl': 'demo://band' })), false, 'demo:// URL refuses saved auto-login');
   });
 
+  // 65. Live SWR streaming continuity across interleaved TM/PO packets, decimation, and trailing throttle flush
+  test('Live TX SWR streaming stays continuous across interleaved TM/PO packets, decimation, and throttle flushes', async () => {
+    const K4 = globalThis.K4;
+    const pipDoc = document.implementation.createHTMLDocument('K4 SWR Stream');
+    const mockPipWin = {
+      document: pipDoc,
+      closed: false,
+      addEventListener: () => {},
+      close: () => { mockPipWin.closed = true; },
+      focus: () => {},
+    };
+    const origPip = globalThis.documentPictureInPicture;
+    Object.defineProperty(globalThis, 'documentPictureInPicture', {
+      configurable: true,
+      writable: true,
+      value: { requestWindow: async () => mockPipWin },
+    });
+
+    try {
+      const state = new K4.RadioState();
+      state.updateConnection({ status: 'connected', authStatus: 'authenticated', radioId: 'K4D', rttMs: 12 });
+      state.applyParsedCat(K4.CatCodec.parseCommand('PC095H;'));
+      state.applyParsedCat(K4.CatCodec.parseCommand('TX;'));
+
+      // Interleaved PO (every 110ms, swr=null) + TM (every 220ms, real SWR) over 1.2s
+      const t0 = Date.now() - 2000;
+      state._activeTxCycle.startedAt = t0;
+      state._recordTxCycleSample(80, 1.2, t0);
+      state._recordTxCycleSample(82, null, t0 + 110);
+      state._recordTxCycleSample(85, 1.4, t0 + 220);
+      state._recordTxCycleSample(84, null, t0 + 330);
+      state._recordTxCycleSample(86, 1.6, t0 + 440);
+      state._recordTxCycleSample(85, null, t0 + 550);
+
+      const snap1 = state.getSnapshot();
+      assertApprox(snap1.activeTxCycle.avgSwr, 1.40, 0.01, 'PO carry-forward does not double-count into avgSwr');
+      assert(snap1.activeTxCycle.samples.every((s) => s.swr !== null), 'PO packets during active RF carry forward live SWR without null gaps');
+
+      const pop = new K4.PopoutView({
+        getSnapshot: () => state.getSnapshot(),
+        getAudioDiag: () => ({ muted: false, running: true, encodeMode: 2, bufferMs: 40 }),
+        getSensorHistory: (k, w) => state.getSensorHistory(k, w),
+      });
+      await pop.open();
+      assert(pop._lastTxSwrSegments && pop._lastTxSwrSegments.runs === 1, 'Interleaved TM+PO draws 1 continuous SWR run');
+      assertEqual(pop._lastTxSwrSegments.drawnPoints, snap1.activeTxCycle.samples.length, 'Every active TX sample draws SWR');
+
+      // Trailing throttle flush: update arriving 20ms after a live draw must still render after 100ms
+      const beforeKey = pop._lastSparkKey;
+      state._recordTxCycleSample(90, 1.8, t0 + 700);
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assert(Boolean(pop._liveSparkTimer), 'Throttled live SWR update schedules trailing flush timer');
+      await new Promise((r) => setTimeout(r, 140));
+      assertEqual(pop._liveSparkTimer, 0, 'Trailing flush timer executed and cleared');
+      assert(pop._lastSparkKey !== beforeKey, 'Trailing flush redrew sparkline with new SWR sample');
+      assertApprox(pop._lastTxSwrScale.hi, 1.896, 0.01, 'Redrawn SWR scale reflects new 1.8:1 sample');
+
+      // Long TX (> 300 samples) decimation preserves SWR even when PO starts at index 0
+      state.applyParsedCat(K4.CatCodec.parseCommand('RX;'));
+      state.applyParsedCat(K4.CatCodec.parseCommand('TX;'));
+      const tLong = Date.now() - 40000;
+      state._activeTxCycle.startedAt = tLong;
+      for (let i = 0; i < 320; i++) {
+        const ts = tLong + i * 110;
+        if (i % 2 === 0) state._recordTxCycleSample(90, null, ts);
+        else state._recordTxCycleSample(90, 1.5, ts);
+      }
+      const longSamples = state.getSnapshot().activeTxCycle.samples;
+      assert(longSamples.length <= 300, 'Long TX cycle decimated to <= 300 samples');
+      const swrPresent = longSamples.filter((s) => s.swr !== null).length;
+      assert(swrPresent >= longSamples.length - 1, `Pair-merge decimation retains SWR samples (${swrPresent}/${longSamples.length})`);
+
+      pop.close();
+    } finally {
+      if (origPip === undefined) delete globalThis.documentPictureInPicture;
+      else Object.defineProperty(globalThis, 'documentPictureInPicture', { configurable: true, writable: true, value: origPip });
+    }
+  });
+
   async function runAll() {
     const resultsEl = document.getElementById('results');
     const summaryEl = document.getElementById('summary');

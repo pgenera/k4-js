@@ -5,7 +5,7 @@
 
   const BANDS = K4.BANDS || [];
   const MAX_DECODED_TEXT = 200;
-  const MAX_SENSOR_HISTORY = 240;
+  const MAX_SENSOR_HISTORY = 1200;
 
   /**
    * Compute next independent LMS NR / SSNR per-RX state and derived nrMode/nrOn/nrLevel fields.
@@ -573,6 +573,8 @@
             fwdCount: 0,
             peakFwdWatts: 0,
             peakSwr: 0,
+            lastValidSwr: null,
+            lastValidSwrAt: -1,
           };
           this._txCycleVersion++;
         } else if (this._state.atuTuning) {
@@ -619,12 +621,22 @@
       }
       const sampleSwr = validSwr !== null && ((hasFwd && fwdWatts > 0) || validSwr > 1.0) ? validSwr : null;
       const t = Math.max(0, now - c.startedAt);
+      if (sampleSwr !== null) {
+        c.lastValidSwr = sampleSwr;
+        c.lastValidSwrAt = t;
+      }
       const last = c.samples.length > 0 ? c.samples[c.samples.length - 1] : null;
       if (swr === null) {
+        // PO-only packet: never inject swr:null gaps while RF is flowing and a recent TM SWR reading exists
+        const carriedSwr =
+          hasFwd && fwdWatts > 0 && c.lastValidSwr !== null && c.lastValidSwrAt >= 0 && (t - c.lastValidSwrAt) <= 1500
+            ? c.lastValidSwr
+            : null;
         if (last && t - last.t < 100) {
           if (hasFwd) last.fwd = fwdWatts;
+          if (last.swr === null && carriedSwr !== null) last.swr = carriedSwr;
         } else {
-          c.samples.push({ t, fwd: hasFwd ? fwdWatts : 0, swr: null });
+          c.samples.push({ t, fwd: hasFwd ? fwdWatts : 0, swr: carriedSwr });
         }
       } else {
         if (last && t - last.t < 85) {
@@ -635,7 +647,21 @@
         }
       }
       if (c.samples.length > 300) {
-        c.samples = c.samples.filter((_, idx) => idx % 2 === 0 || idx === c.samples.length - 1);
+        const merged = [];
+        for (let i = 0; i < c.samples.length; i += 2) {
+          const a = c.samples[i];
+          const b = i + 1 < c.samples.length ? c.samples[i + 1] : null;
+          if (!b) {
+            merged.push(a);
+          } else {
+            merged.push({
+              t: b.t,
+              fwd: Math.max(a.fwd, b.fwd),
+              swr: b.swr !== null ? b.swr : a.swr,
+            });
+          }
+        }
+        c.samples = merged;
       }
       this._txCycleVersion++;
     }

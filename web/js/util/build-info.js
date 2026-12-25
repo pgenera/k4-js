@@ -6,8 +6,8 @@
   // Stamped automatically by .github/workflows/deploy-demo.yml on deploy
   // (and updated in-repo for direct static checkouts).
   const BUILD_INFO = Object.freeze({
-    commit: 'swr-f5-autologin',
-    builtAt: '2026-12-25T15:26:00Z',
+    commit: 'swr-stream-fix',
+    builtAt: '2026-12-25T15:50:00Z',
   });
 
   function formatBuildLabel(info) {
