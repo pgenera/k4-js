@@ -385,6 +385,9 @@
       this._refs = {};
       this._dirtyTabs = new Set(['band-mode', 'dsp', 'display', 'audio', 'tune', 'tx']);
       this._atuCueTimer = null;
+      this._spotlightEl = null;
+      this._spotlightTimer = null;
+      this._openScrollTimer = null;
       this._keypadBuffer = '';
       this._localAudio = { gainA: 0.85, gainB: 0.85, balance: 0 };
       const hasSecureMic = Boolean(
@@ -643,6 +646,8 @@
 
       // Band Grid
       const bandCard = makeCard('Amateur bands');
+      bandCard.dataset.testid = 'band-card';
+      this._refs.bandCard = bandCard;
       const bandGrid = el('div', 'k4-pill-grid');
       const bands = Array.isArray(K4.BANDS) ? K4.BANDS : [];
       this._refs.bandBtns = [];
@@ -661,6 +666,8 @@
 
       // Mode Grid (5 columns x 2 rows)
       const modeCard = makeCard('Operating mode');
+      modeCard.dataset.testid = 'operating-mode-card';
+      this._refs.modeCard = modeCard;
       const modeGrid = el('div', 'k4-pill-grid k4-pill-grid--5');
       modeGrid.dataset.testid = 'operating-mode-grid';
       this._refs.modeGrid = modeGrid;
@@ -869,6 +876,8 @@
       const pane = el('div', 'k4-panel-pane');
 
       const filterCard = makeCard('IF filter & pitch');
+      filterCard.dataset.testid = 'dsp-filter-card';
+      this._refs.filterCard = filterCard;
       const trapWrap = el('div', 'k4-dsp-trap-wrap');
       const trapSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       trapSvg.setAttribute('viewBox', '0 0 240 36');
@@ -3228,8 +3237,48 @@
       } catch (_) {}
     }
 
-    openTab(tabId, scrollTargetEl) {
+    _resolveSectionTarget(targetOrKey) {
+      if (!targetOrKey) return null;
+      if (typeof targetOrKey === 'string') {
+        const map = {
+          band: this._refs.bandCard,
+          mode: this._refs.modeCard,
+          filter: this._refs.filterCard,
+          sensors: this._refs.txSensorsCard,
+        };
+        return map[targetOrKey] || null;
+      }
+      return typeof targetOrKey.scrollIntoView === 'function' ? targetOrKey : null;
+    }
+
+    _spotlightCard(cardEl) {
+      if (!cardEl) return;
+      if (this._spotlightTimer) {
+        clearTimeout(this._spotlightTimer);
+        this._spotlightTimer = null;
+      }
+      if (this._spotlightEl && this._spotlightEl !== cardEl) {
+        this._spotlightEl.classList.remove('is-spotlight', 'is-amber');
+      }
+      cardEl.classList.remove('is-spotlight', 'is-amber');
+      void cardEl.offsetWidth;
+      cardEl.classList.add('is-spotlight');
+      if (this.getTargetRx() === 'B') {
+        cardEl.classList.add('is-amber');
+      }
+      this._spotlightEl = cardEl;
+      this._spotlightTimer = setTimeout(() => {
+        this._spotlightTimer = null;
+        if (this._spotlightEl) {
+          this._spotlightEl.classList.remove('is-spotlight', 'is-amber');
+          this._spotlightEl = null;
+        }
+      }, 1200);
+    }
+
+    openTab(tabId, scrollTargetOrKey) {
       if (!this._panes[tabId]) return;
+      const wasDrawerOpen = typeof this.isDrawerOpen === 'function' ? this.isDrawerOpen() : true;
       if (window.innerWidth < 960) {
         if (tabId !== this._activeMobileTab) {
           this._activeMobileTab = tabId;
@@ -3242,10 +3291,27 @@
       }
       this.syncHost();
       this.syncVisibleTab();
-      if (scrollTargetEl && typeof scrollTargetEl.scrollIntoView === 'function') {
-        requestAnimationFrame(() => {
-          scrollTargetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        });
+
+      const targetEl = this._resolveSectionTarget(scrollTargetOrKey);
+      if (targetEl) {
+        this._spotlightCard(targetEl);
+        const focusAndScroll = () => {
+          if (typeof targetEl.scrollIntoView === 'function') {
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          const focusEl = targetEl.querySelector('.k4-choice-pill.is-active, button:not(:disabled), input:not(:disabled), select:not(:disabled)');
+          if (focusEl && typeof focusEl.focus === 'function') {
+            focusEl.focus({ preventScroll: true });
+          }
+        };
+        requestAnimationFrame(focusAndScroll);
+        if (!wasDrawerOpen) {
+          if (this._openScrollTimer) clearTimeout(this._openScrollTimer);
+          this._openScrollTimer = setTimeout(() => {
+            this._openScrollTimer = null;
+            focusAndScroll();
+          }, 210);
+        }
       }
     }
 
@@ -3261,6 +3327,14 @@
       if (this._atuCueTimer) {
         clearTimeout(this._atuCueTimer);
         this._atuCueTimer = null;
+      }
+      if (this._spotlightTimer) {
+        clearTimeout(this._spotlightTimer);
+        this._spotlightTimer = null;
+      }
+      if (this._openScrollTimer) {
+        clearTimeout(this._openScrollTimer);
+        this._openScrollTimer = null;
       }
       if (typeof this._unsubBookmarks === 'function') {
         this._unsubBookmarks();

@@ -433,7 +433,11 @@
         this.setTargetRx(rx);
       };
 
-      const handleOpenInspector = (tabId) => {
+      const handleOpenInspector = (tabId, sectionKey) => {
+        if (this.inspector && typeof this.inspector.openTab === 'function') {
+          this.inspector.openTab(tabId, sectionKey);
+          return;
+        }
         if (window.innerWidth < 960) {
           this.inspector.toggleMobileSheet(tabId);
         } else {

@@ -5725,6 +5725,102 @@
     }
   });
 
+  // 66. Clicking VFO mode/band pills navigates directly to Operating mode / Amateur bands cards
+  test('Clicking VFO mode pill selects VFO, opens BAND tab, and spotlights Operating mode card', () => {
+    const K4 = globalThis.K4;
+    const vfoAHost = document.createElement('div');
+    const vfoBHost = document.createElement('div');
+    const drawerEl = document.createElement('aside');
+    const mobileNavEl = document.createElement('nav');
+    const mobileSheetEl = document.createElement('div');
+    document.body.append(vfoAHost, vfoBHost, drawerEl, mobileNavEl, mobileSheetEl);
+
+    const state = new K4.RadioState();
+    let targetRx = 'A';
+    let drawerOpen = false;
+    const stubClient = {
+      tune: () => {},
+      sendCat: () => ({ sent: true, allowed: [], blocked: [] }),
+      setBand: () => {},
+      setMode: () => {},
+      setStep: () => {},
+      setFilter: () => {},
+      getTxPosture: () => 'tx-armed',
+    };
+
+    const inspector = new K4.InspectorPanels({
+      drawerEl,
+      mobileNavEl,
+      mobileSheetEl,
+      client: stubClient,
+      state,
+      getTargetRx: () => targetRx,
+      onSetTargetRx: (rx) => { targetRx = rx; },
+      isDrawerOpen: () => drawerOpen,
+      onOpenDrawer: () => { drawerOpen = true; },
+    });
+
+    const openCalls = [];
+    const onOpenInspector = (tabId, sectionKey) => {
+      openCalls.push({ tabId, sectionKey });
+      inspector.openTab(tabId, sectionKey);
+    };
+    const vfoA = new K4.VfoWidget({
+      container: vfoAHost,
+      rx: 'A',
+      client: stubClient,
+      onSelectTarget: (rx) => { targetRx = rx; },
+      onOpenInspector,
+    });
+    const vfoB = new K4.VfoWidget({
+      container: vfoBHost,
+      rx: 'B',
+      client: stubClient,
+      onSelectTarget: (rx) => { targetRx = rx; },
+      onOpenInspector,
+    });
+
+    try {
+      const snap = state.getSnapshot();
+      vfoA.update(snap, targetRx);
+      vfoB.update(snap, targetRx);
+
+      // Start on TX tab with drawer closed
+      inspector.selectDesktopTab('tx');
+      drawerOpen = false;
+      assertEqual(inspector._activeDesktopTab, 'tx', 'Starts on TX tab');
+
+      // Click VFO A mode pill -> opens drawer, switches to band-mode, spotlights Operating mode card
+      vfoA.modeBtn.click();
+      assertEqual(targetRx, 'A', 'VFO A mode click targets VFO A');
+      assertEqual(drawerOpen, true, 'Clicking VFO A mode opens closed drawer');
+      assertEqual(inspector._activeDesktopTab, 'band-mode', 'Switches inspector to band-mode tab');
+      assertEqual(openCalls[0].sectionKey, 'mode', 'Passes sectionKey="mode"');
+      const modeCard = drawerEl.querySelector('[data-testid="operating-mode-card"]');
+      assert(Boolean(modeCard), 'operating-mode-card mounted in BAND tab');
+      assert(modeCard.classList.contains('is-spotlight'), 'Operating mode card receives spotlight highlight');
+      assert(!modeCard.classList.contains('is-amber'), 'VFO A mode spotlight uses VFO A accent (not amber)');
+
+      // Click VFO B mode pill -> targets VFO B and uses amber spotlight
+      vfoB.modeBtn.click();
+      assertEqual(targetRx, 'B', 'VFO B mode click targets VFO B');
+      assert(modeCard.classList.contains('is-spotlight') && modeCard.classList.contains('is-amber'), 'VFO B mode spotlight uses amber accent');
+
+      // Click VFO A band pill -> spotlights Amateur bands card and clears mode card spotlight
+      vfoA.bandBtn.click();
+      const bandCard = drawerEl.querySelector('[data-testid="band-card"]');
+      assert(bandCard && bandCard.classList.contains('is-spotlight'), 'Band pill click spotlights band-card');
+      assert(!modeCard.classList.contains('is-spotlight'), 'Previous spotlight cleared from modeCard');
+    } finally {
+      inspector.destroy();
+      vfoAHost.remove();
+      vfoBHost.remove();
+      drawerEl.remove();
+      mobileNavEl.remove();
+      mobileSheetEl.remove();
+    }
+  });
+
   async function runAll() {
     const resultsEl = document.getElementById('results');
     const summaryEl = document.getElementById('summary');

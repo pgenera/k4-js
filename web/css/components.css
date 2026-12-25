@@ -1835,6 +1835,19 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--border-hairline);
   background: rgba(17, 24, 39, 0.56);
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.k4-card.is-spotlight {
+  border-color: var(--accent-vfo-a-border);
+  box-shadow: 0 0 0 1px var(--accent-vfo-a-border), 0 0 18px rgba(56, 189, 248, 0.22);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.k4-card.is-spotlight.is-amber {
+  border-color: var(--accent-vfo-b-border);
+  box-shadow: 0 0 0 1px var(--accent-vfo-b-border), 0 0 18px rgba(245, 158, 11, 0.22);
+  background: rgba(245, 158, 11, 0.08);
 }
 
 .k4-card-title {

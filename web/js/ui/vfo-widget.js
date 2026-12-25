@@ -362,10 +362,11 @@
       this.bandBtn = document.createElement('button');
       this.bandBtn.type = 'button';
       this.bandBtn.className = 'k4-mini-pill k4-vfo-band';
-      this.bandBtn.title = 'Open Band & Mode controls';
-      this.bandBtn.addEventListener('click', () => {
+      this.bandBtn.title = 'Click to change band';
+      this.bandBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         this.onSelectTarget(this.rx);
-        this.onOpenInspector('band-mode');
+        this.onOpenInspector('band-mode', 'band');
       });
       this.pillsEl.appendChild(this.bandBtn);
 
@@ -373,17 +374,18 @@
       this.modeBtn.type = 'button';
       this.modeBtn.className = 'k4-mini-pill k4-vfo-mode';
       this.modeBtn.dataset.testid = this.rx === 'A' ? 'vfo-a-mode' : 'vfo-b-mode';
-      this.modeBtn.title = 'Open Mode controls';
-      this.modeBtn.addEventListener('click', () => {
+      this.modeBtn.title = 'Click to change operating mode';
+      this.modeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         this.onSelectTarget(this.rx);
-        this.onOpenInspector('band-mode');
+        this.onOpenInspector('band-mode', 'mode');
       });
       this.pillsEl.appendChild(this.modeBtn);
 
       this.bwBtn = document.createElement('button');
       this.bwBtn.type = 'button';
       this.bwBtn.className = 'k4-mini-pill k4-vfo-bw';
-      this.bwBtn.title = 'Click to open DSP · Scroll wheel to adjust filter width';
+      this.bwBtn.title = 'Click to open IF Filter · Scroll wheel to adjust filter width';
       const svgNs = 'http://www.w3.org/2000/svg';
       this.bwTrapSvg = document.createElementNS(svgNs, 'svg');
       this.bwTrapSvg.setAttribute('viewBox', '0 0 22 11');
@@ -406,9 +408,10 @@
       this.bwTextEl.textContent = '2.7k';
       this.bwBtn.appendChild(this.bwTrapSvg);
       this.bwBtn.appendChild(this.bwTextEl);
-      this.bwBtn.addEventListener('click', () => {
+      this.bwBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         this.onSelectTarget(this.rx);
-        this.onOpenInspector('dsp');
+        this.onOpenInspector('dsp', 'filter');
       });
       this.bwBtn.addEventListener('wheel', (e) => {
         e.preventDefault();

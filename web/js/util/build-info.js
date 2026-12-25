@@ -6,8 +6,8 @@
   // Stamped automatically by .github/workflows/deploy-demo.yml on deploy
   // (and updated in-repo for direct static checkouts).
   const BUILD_INFO = Object.freeze({
-    commit: 'swr-stream-fix',
-    builtAt: '2026-12-25T15:50:00Z',
+    commit: 'vfo-mode-nav',
+    builtAt: '2026-12-25T17:04:00Z',
   });
 
   function formatBuildLabel(info) {
