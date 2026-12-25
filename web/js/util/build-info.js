@@ -6,8 +6,8 @@
   // Stamped automatically by .github/workflows/deploy-demo.yml on deploy
   // (and updated in-repo for direct static checkouts).
   const BUILD_INFO = Object.freeze({
-    commit: 'pip-sub-smeter',
-    builtAt: '2026-11-27T16:48:00Z',
+    commit: 'pip-tx-swap',
+    builtAt: '2026-12-25T13:36:00Z',
   });
 
   function formatBuildLabel(info) {

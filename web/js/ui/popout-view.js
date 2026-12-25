@@ -263,6 +263,8 @@
     .pip-vfo-b-row[data-dim="true"] .pip-vfo-b-freq { color: var(--dim); }
 
     .pip-meter-card {
+      flex: 1;
+      justify-content: center;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 7px;
@@ -271,6 +273,33 @@
       flex-direction: column;
       gap: 5px;
     }
+    .pip-meter-card[data-mode="tx"] { border-color: rgba(244, 63, 94, 0.42); }
+    .pip-meter-card[data-mode="tune"] { border-color: rgba(245, 158, 11, 0.42); }
+    .pip-s-section {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .pip-s-section[hidden] { display: none; }
+    .pip-tx-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .pip-tx-section[hidden] { display: none; }
+    .pip-tx-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+    }
+    .pip-tx-vfo { color: #fda4af; }
+    .pip-tx-vfo[data-mode="tune"] { color: #fcd34d; }
+    .pip-tx-tag { color: #fda4af; }
+    .pip-tx-tag[data-mode="tune"] { color: #fcd34d; }
     .pip-s-head {
       display: flex;
       align-items: baseline;
@@ -327,30 +356,18 @@
       color: var(--dim);
       margin-top: -2px;
     }
-    .pip-root[data-sub="true"] {
-      gap: 5px;
-      padding: 6px 9px;
-    }
-    .pip-root[data-sub="true"] .pip-vfo-card,
-    .pip-root[data-sub="true"] .pip-meter-card {
-      padding: 5px 8px;
-      gap: 4px;
-    }
-    .pip-root[data-sub="true"] .pip-vfo-a { font-size: 22px; }
+    .pip-root[data-sub="true"] .pip-s-section { gap: 4px; }
     .pip-root[data-sub="true"] .pip-bar-track { height: 7px; }
 
     .pip-tx-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 5px 10px;
-      opacity: 0.72;
-      transition: opacity 120ms ease;
+      gap: 6px 10px;
     }
-    .pip-tx-grid[data-tx="true"] { opacity: 1; }
     .pip-tx-row {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 3px;
     }
     .pip-tx-head {
       display: flex;
@@ -362,7 +379,7 @@
     .pip-tx-k { color: var(--muted); font-weight: 700; }
     .pip-tx-v { color: var(--text); font-weight: 700; }
     .pip-tx-track {
-      height: 5px;
+      height: 6px;
       border-radius: 3px;
       background: #070a10;
       border: 1px solid rgba(148, 163, 184, 0.12);
@@ -449,16 +466,14 @@
         return true;
       }
 
-      const initSnap = this._getSnapshot() || {};
-      const initHeight = initSnap.subRxEnabled ? 276 : 252;
       let win = null;
       if (PopoutView.isDocumentPipSupported()) {
         win = await globalThis.documentPictureInPicture.requestWindow({
           width: 390,
-          height: initHeight,
+          height: 240,
         });
       } else if (typeof globalThis.open === 'function') {
-        win = globalThis.open('', 'k4-mini-rig', `popup=yes,width=390,height=${initHeight}`);
+        win = globalThis.open('', 'k4-mini-rig', 'popup=yes,width=390,height=240');
       }
       if (!win) {
         return false;
@@ -657,7 +672,20 @@
         cmp: makeTxBar('cmp', 'CMP'),
       };
 
-      meterCard.append(sHead, sTrack, sBWrap, sTicks, txGrid);
+      const sSection = el('div', 'pip-s-section');
+      sSection.dataset.testid = 'pip-smeter-section';
+      sSection.append(sHead, sTrack, sBWrap, sTicks);
+
+      const txSection = el('div', 'pip-tx-section');
+      txSection.dataset.testid = 'pip-tx-section';
+      txSection.hidden = true;
+      const txCardHead = el('div', 'pip-tx-card-head');
+      const txVfoLabel = el('span', 'pip-tx-vfo', 'TX A');
+      const txTag = el('span', 'pip-tx-tag', 'ON AIR');
+      txCardHead.append(txVfoLabel, txTag);
+      txSection.append(txCardHead, txGrid);
+
+      meterCard.append(sSection, txSection);
 
       // 4. Footer Key Metrics
       const foot = el('div', 'pip-foot');
@@ -672,6 +700,8 @@
 
       this._refs = {
         root,
+        meterCard,
+        sSection, txSection, txVfoLabel, txTag,
         dot, host, statePill, muteBtn, pttBtn,
         vfoAFreq, modeBadge, bwBadge, splitBadge, ritBadge,
         vfoBRow, vfoBFreq, vfoBMeta,
@@ -726,12 +756,13 @@
 
       const txActive = Boolean(snap.txActive);
       const atuTuning = Boolean(snap.atuTuning);
-      const txOrTune = txActive || atuTuning;
+      const txOrTune = Boolean(txActive || atuTuning || snap.isTransmitting);
+      const isTest = Boolean(snap.txTestMode || snap.txPosture === 'tx-test');
       if (atuTuning) {
         r.statePill.textContent = 'TUNE';
         r.statePill.dataset.mode = 'tune';
       } else if (txActive) {
-        r.statePill.textContent = snap.txTestMode ? 'TEST' : 'TX';
+        r.statePill.textContent = isTest ? 'TEST' : 'TX';
         r.statePill.dataset.mode = 'tx';
       } else {
         r.statePill.textContent = 'RX';
@@ -753,12 +784,13 @@
       // VFO A & B
       const rxA = snap.rxA || {};
       const rxB = snap.rxB || {};
+      const split = Boolean(snap.splitEnabled !== undefined ? snap.splitEnabled : snap.split);
       r.vfoAFreq.textContent = formatFreqMHz(rxA.freqHz);
       r.modeBadge.textContent = formatMode(rxA);
       const bwTxt = formatBw(rxA.bwHz);
       r.bwBadge.textContent = bwTxt;
       r.bwBadge.hidden = !bwTxt;
-      r.splitBadge.hidden = !snap.split;
+      r.splitBadge.hidden = !split;
       const ritOn = Boolean(rxA.ritOn);
       const ritHz = Number(rxA.ritHz) || 0;
       r.ritBadge.hidden = !ritOn;
@@ -771,59 +803,67 @@
       r.vfoBFreq.textContent = `B ${formatFreqMHz(rxB.freqHz)}`;
       r.vfoBMeta.textContent = subOn
         ? `${formatMode(rxB)} ${formatBw(rxB.bwHz)}`.trim()
-        : (snap.split ? `TX ${formatMode(rxB)}` : 'SUB OFF');
-      r.vfoBRow.dataset.dim = (subOn || snap.split) ? 'false' : 'true';
+        : (split ? `TX ${formatMode(rxB)}` : 'SUB OFF');
+      r.vfoBRow.dataset.dim = (subOn || split) ? 'false' : 'true';
 
-      // S-Meters (VFO A always, VFO B when Sub RX is enabled)
-      const now = performance.now();
-      const rawDbm = Number.isFinite(rxA.sMeterDbm) ? rxA.sMeterDbm : -127;
-      const peakDbm = stepPeak(now, rawDbm, this._peakA);
-      r.sLabel.textContent = subOn ? 'S-METER A' : 'S-METER';
-      r.sUnit.textContent = formatSUnit(rawDbm);
-      r.sDbm.textContent = ` · ${Math.round(rawDbm)} dBm`;
-      r.sFill.style.width = `${dbmToPct(rawDbm).toFixed(1)}%`;
-      r.sPeak.style.left = `${dbmToPct(peakDbm).toFixed(1)}%`;
+      // Swap S-meter(s) and TX meters in place (matching main UI & K4 front panel)
+      r.meterCard.dataset.mode = (atuTuning || (txActive && isTest)) ? 'tune' : (txOrTune ? 'tx' : 'rx');
+      r.sSection.hidden = txOrTune;
+      r.txSection.hidden = !txOrTune;
 
-      r.sBWrap.hidden = !subOn;
-      if (subOn) {
-        const rawDbmB = Number.isFinite(rxB.sMeterDbm) ? rxB.sMeterDbm : -127;
-        const peakDbmB = stepPeak(now, rawDbmB, this._peakB);
-        r.sUnitB.textContent = formatSUnit(rawDbmB);
-        r.sDbmB.textContent = ` · ${Math.round(rawDbmB)} dBm`;
-        r.sFillB.style.width = `${dbmToPct(rawDbmB).toFixed(1)}%`;
-        r.sPeakB.style.left = `${dbmToPct(peakDbmB).toFixed(1)}%`;
+      if (!txOrTune) {
+        const now = performance.now();
+        const rawDbm = Number.isFinite(rxA.sMeterDbm) ? rxA.sMeterDbm : -127;
+        const peakDbm = stepPeak(now, rawDbm, this._peakA);
+        r.sLabel.textContent = subOn ? 'S-METER A' : 'S-METER';
+        r.sUnit.textContent = formatSUnit(rawDbm);
+        r.sDbm.textContent = ` · ${Math.round(rawDbm)} dBm`;
+        r.sFill.style.width = `${dbmToPct(rawDbm).toFixed(1)}%`;
+        r.sPeak.style.left = `${dbmToPct(peakDbm).toFixed(1)}%`;
+
+        r.sBWrap.hidden = !subOn;
+        if (subOn) {
+          const rawDbmB = Number.isFinite(rxB.sMeterDbm) ? rxB.sMeterDbm : -127;
+          const peakDbmB = stepPeak(now, rawDbmB, this._peakB);
+          r.sUnitB.textContent = formatSUnit(rawDbmB);
+          r.sDbmB.textContent = ` · ${Math.round(rawDbmB)} dBm`;
+          r.sFillB.style.width = `${dbmToPct(rawDbmB).toFixed(1)}%`;
+          r.sPeakB.style.left = `${dbmToPct(peakDbmB).toFixed(1)}%`;
+        }
+      } else {
+        const tm = snap.txMeters || {};
+        const fwd = Number(tm.fwdWatts) || 0;
+        const swr = Number(tm.swr) >= 1.0 ? Number(tm.swr) : (Number(tm.peakSwr) >= 1.0 ? Number(tm.peakSwr) : (snap.atuMatchedSwr || 1.0));
+        const alc = Number(tm.alcBars) || 0;
+        const cmp = Number(tm.compDb) || 0;
+        const powerRange = snap.powerRange || snap.txPowerRange;
+        const powerWatts = Number(snap.powerWatts !== undefined ? snap.powerWatts : snap.txPowerWatts) || 0;
+        const qrp = powerRange === 'L' || (powerWatts > 0 && powerWatts <= 10);
+        const maxPwr = qrp ? 10 : 110;
+
+        const txTagMode = (atuTuning || (txActive && isTest)) ? 'tune' : 'tx';
+        r.txVfoLabel.textContent = split ? 'TX B' : 'TX A';
+        r.txVfoLabel.dataset.mode = txTagMode;
+        r.txTag.dataset.mode = txTagMode;
+        r.txTag.textContent = atuTuning ? 'ATU TUNE' : (txActive && isTest ? 'TX TEST' : 'ON AIR');
+
+        const shownPwr = (isTest && txActive) ? 0 : fwd;
+        r.txBars.pwr.v.textContent = (isTest && txActive) ? '0.0 W' : `${fwd.toFixed(1)} W`;
+        r.txBars.pwr.fl.style.width = `${clamp((shownPwr / maxPwr) * 100, 0, 100).toFixed(1)}%`;
+        r.txBars.pwr.fl.dataset.lvl = (isTest && txActive) ? 'warn' : 'ok';
+
+        r.txBars.swr.v.textContent = `${swr.toFixed(2)}:1`;
+        r.txBars.swr.fl.style.width = `${clamp(((swr - 1.0) / 2.5) * 100, 0, 100).toFixed(1)}%`;
+        r.txBars.swr.fl.dataset.lvl = swr > 2.5 ? 'crit' : (swr > 1.5 ? 'warn' : 'ok');
+
+        r.txBars.alc.v.textContent = `${alc} / 7`;
+        r.txBars.alc.fl.style.width = `${clamp((alc / 7) * 100, 0, 100).toFixed(1)}%`;
+        r.txBars.alc.fl.dataset.lvl = alc >= 6 ? 'warn' : (alc >= 1 ? 'ok' : '');
+
+        r.txBars.cmp.v.textContent = `${Math.round(cmp)} dB`;
+        r.txBars.cmp.fl.style.width = `${clamp((cmp / 30) * 100, 0, 100).toFixed(1)}%`;
+        r.txBars.cmp.fl.dataset.lvl = cmp > 18 ? 'warn' : (cmp > 0 ? 'ok' : '');
       }
-
-      // TX Meters
-      const tm = snap.txMeters || {};
-      const fwd = Number(tm.fwdWatts) || 0;
-      const pkFwd = Number(tm.peakFwdWatts) || 0;
-      const swr = Number(tm.swr) >= 1.0 ? Number(tm.swr) : (Number(tm.peakSwr) >= 1.0 ? Number(tm.peakSwr) : (snap.atuMatchedSwr || 1.0));
-      const alc = Number(tm.alcBars) || 0;
-      const cmp = Number(tm.compDb) || 0;
-      const qrp = snap.txPowerRange === 'L' || (Number(snap.txPowerWatts) > 0 && Number(snap.txPowerWatts) <= 10);
-      const maxPwr = qrp ? 10 : 110;
-
-      r.txGrid.dataset.tx = txOrTune ? 'true' : 'false';
-
-      const shownPwr = txOrTune ? fwd : pkFwd;
-      r.txBars.pwr.v.textContent = txOrTune
-        ? `${fwd.toFixed(1)} W`
-        : (pkFwd > 0 ? `pk ${pkFwd.toFixed(1)} W` : '0.0 W');
-      r.txBars.pwr.fl.style.width = `${clamp((shownPwr / maxPwr) * 100, 0, 100).toFixed(1)}%`;
-      r.txBars.pwr.fl.dataset.lvl = txOrTune ? 'ok' : '';
-
-      r.txBars.swr.v.textContent = `${swr.toFixed(2)}:1`;
-      r.txBars.swr.fl.style.width = `${clamp(((swr - 1.0) / 2.5) * 100, 0, 100).toFixed(1)}%`;
-      r.txBars.swr.fl.dataset.lvl = swr > 2.5 ? 'crit' : (swr > 1.5 ? 'warn' : 'ok');
-
-      r.txBars.alc.v.textContent = `${alc} / 7`;
-      r.txBars.alc.fl.style.width = `${clamp((alc / 7) * 100, 0, 100).toFixed(1)}%`;
-      r.txBars.alc.fl.dataset.lvl = alc >= 6 ? 'warn' : (alc >= 1 ? 'ok' : '');
-
-      r.txBars.cmp.v.textContent = `${Math.round(cmp)} dB`;
-      r.txBars.cmp.fl.style.width = `${clamp((cmp / 30) * 100, 0, 100).toFixed(1)}%`;
-      r.txBars.cmp.fl.dataset.lvl = cmp > 18 ? 'warn' : (cmp > 0 ? 'ok' : '');
 
       // Key Metrics Footer
       const tel = snap.telemetry || {};

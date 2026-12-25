@@ -5359,8 +5359,6 @@
     state.applyParsedCat(K4.CatCodec.parseCommand('FB00014230000;'));
     state.applyParsedCat(K4.CatCodec.parseCommand('MD2;'));
     state.applyParsedCat(K4.CatCodec.parseCommand('SMH064;'));
-    state.applyParsedCat(K4.CatCodec.parseCommand('TX;'));
-    state.applyParsedCat(K4.CatCodec.parseCommand('TM0312095125;'));
     state.applyParsedCat(K4.CatCodec.parseCommand('SIFPVS:13.20,IS:2.90,TF:37.0;'));
     state.applyParsedCat(K4.CatCodec.parseCommand('SIRFV8:8.0,V5:5.0,LT:40,LM:1350,PA:0.5,PM:16100,PT:44;'));
 
@@ -5381,10 +5379,10 @@
       assertEqual(openState, true, 'onStateChange(true) fired');
       assertEqual(pipDoc.querySelector('[data-testid="pip-vfo-a"]').textContent, '14.225.000', 'VFO A rendered');
       assertEqual(pipDoc.querySelector('[data-testid="pip-vfo-b"]').textContent, 'B 14.230.000', 'VFO B rendered');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, false, 'S-meter section visible in RX');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, true, 'TX section hidden in RX');
       assert(pipDoc.querySelector('[data-testid="pip-smeter-val"]').textContent.includes('dBm'), 'S-meter dBm rendered');
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-b"]').hidden, true, 'VFO B S-meter hidden when Sub RX off');
-      assert(pipDoc.querySelector('[data-testid="pip-tx-pwr"]').textContent.includes('W'), 'TX PWR rendered');
-      assert(pipDoc.querySelector('[data-testid="pip-tx-swr"]').textContent.includes(':1'), 'TX SWR rendered');
       assert(pipDoc.body.textContent.includes('19.0A'), 'Footer includes total IS+PM amps (19.0A)');
       assert(pipDoc.body.textContent.includes('PA 44°C'), 'Footer includes PA temp');
       assert(pipDoc.body.textContent.includes('RTT 14ms'), 'Footer includes RTT');
@@ -5393,8 +5391,26 @@
       state.applyParsedCat(K4.CatCodec.parseCommand('SB1;'));
       state.applyParsedCat(K4.CatCodec.parseCommand('SMH$048;'));
       pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, false, 'S-meter section visible in Dual RX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-b"]').hidden, false, 'VFO B S-meter shown when Sub RX on');
       assert(pipDoc.querySelector('[data-testid="pip-smeter-b-val"]').textContent.includes('dBm'), 'VFO B S-meter dBm rendered');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, true, 'TX section still hidden in Dual RX');
+
+      // Entering TX replaces the S-meter(s) with TX meters
+      state.applyParsedCat(K4.CatCodec.parseCommand('TX;'));
+      state.applyParsedCat(K4.CatCodec.parseCommand('TM0312095125;'));
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, true, 'S-meter section hidden during TX');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, false, 'TX section visible during TX');
+      assert(pipDoc.querySelector('[data-testid="pip-tx-pwr"]').textContent.includes('W'), 'TX PWR rendered');
+      assert(pipDoc.querySelector('[data-testid="pip-tx-swr"]').textContent.includes(':1'), 'TX SWR rendered');
+
+      // Returning to RX restores both S-meters and hides TX meters
+      state.applyParsedCat(K4.CatCodec.parseCommand('RX;'));
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, false, 'S-meter section restored on RX');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-b"]').hidden, false, 'VFO B S-meter restored on RX');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, true, 'TX section hidden on RX');
 
       pipDoc.querySelector('[data-testid="pip-mute-btn"]').click();
       assertEqual(mutedToggled, 1, 'Mute button invokes callback');
