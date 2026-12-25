@@ -848,6 +848,16 @@
               },
               onPttStart: () => this._beginHoldPtt(),
               onPttEnd: () => this._endHoldPtt(),
+              onAtuTune: () => {
+                const snap = this._getSnapshot();
+                if (snap.hasAtu === false) return;
+                if (snap.atuTuning) {
+                  if (typeof this.client.stopAtuTune === 'function') this.client.stopAtuTune();
+                  else this.client.sendCat('TU0;RX;');
+                } else {
+                  this._triggerAtuTune();
+                }
+              },
               onStepVfo: (rx, dir, fine) => {
                 const snap = this._getSnapshot();
                 const cur = rx === 'B' ? snap.rxB.freqHz : snap.rxA.freqHz;

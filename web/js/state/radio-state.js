@@ -285,6 +285,9 @@
       this._nextTextId = 0;
       this._lastNonZeroTuneSwr = null;
       this._sensorHistory = [];
+      this._activeTxCycle = null;
+      this._lastTxCycle = null;
+      this._txCycleVersion = 0;
       this._batchDepth = 0;
       this._batchKeys = new Set();
       this._decodedTextDirty = true;
@@ -421,6 +424,21 @@
         telemetry: Object.assign({}, this._state.telemetry),
         decodedText: this._decodedTextCache,
         band: this._state.band,
+        lastTxCycle: this._lastTxCycle,
+        activeTxCycle: this._activeTxCycle
+          ? {
+              startedAt: this._activeTxCycle.startedAt,
+              endedAt: null,
+              durationMs: Math.max(0, Date.now() - this._activeTxCycle.startedAt),
+              isAtu: this._activeTxCycle.isAtu,
+              avgSwr: this._activeTxCycle.swrCount > 0 ? this._activeTxCycle.swrSum / this._activeTxCycle.swrCount : null,
+              peakSwr: this._activeTxCycle.peakSwr >= 1.0 ? this._activeTxCycle.peakSwr : null,
+              avgFwdWatts: this._activeTxCycle.fwdCount > 0 ? this._activeTxCycle.fwdSum / this._activeTxCycle.fwdCount : 0,
+              peakFwdWatts: this._activeTxCycle.peakFwdWatts,
+              samples: this._activeTxCycle.samples.slice(),
+              version: this._txCycleVersion,
+            }
+          : null,
       };
     }
 
@@ -535,6 +553,72 @@
         tel.paAmps = 0;
         tel.totalAmps = this._computeTotalAmps(tel);
       }
+    }
+
+    _syncTxCycleState(now = Date.now()) {
+      const txOrTune = Boolean(this._state.txActive || this._state.atuTuning);
+      if (txOrTune) {
+        if (!this._activeTxCycle) {
+          this._activeTxCycle = {
+            startedAt: now,
+            isAtu: Boolean(this._state.atuTuning),
+            samples: [],
+            swrSum: 0,
+            swrCount: 0,
+            fwdSum: 0,
+            fwdCount: 0,
+            peakFwdWatts: 0,
+            peakSwr: 0,
+          };
+          this._txCycleVersion++;
+        } else if (this._state.atuTuning) {
+          this._activeTxCycle.isAtu = true;
+        }
+      } else if (this._activeTxCycle) {
+        const c = this._activeTxCycle;
+        if (c.samples.length > 0) {
+          this._lastTxCycle = Object.freeze({
+            startedAt: c.startedAt,
+            endedAt: now,
+            durationMs: Math.max(0, now - c.startedAt),
+            isAtu: c.isAtu,
+            avgSwr: c.swrCount > 0 ? c.swrSum / c.swrCount : null,
+            peakSwr: c.peakSwr >= 1.0 ? c.peakSwr : null,
+            avgFwdWatts: c.fwdCount > 0 ? c.fwdSum / c.fwdCount : 0,
+            peakFwdWatts: c.peakFwdWatts,
+            samples: c.samples.slice(),
+            version: ++this._txCycleVersion,
+          });
+        }
+        this._activeTxCycle = null;
+      }
+    }
+
+    _recordTxCycleSample(fwdWatts, swr, now = Date.now()) {
+      if (!(this._state.txActive || this._state.atuTuning)) return;
+      if (!this._activeTxCycle) this._syncTxCycleState(now);
+      const c = this._activeTxCycle;
+      if (this._state.atuTuning) c.isAtu = true;
+      const hasFwd = Number.isFinite(fwdWatts) && fwdWatts >= 0;
+      if (hasFwd) {
+        c.fwdSum += fwdWatts;
+        c.fwdCount += 1;
+        if (fwdWatts > c.peakFwdWatts) c.peakFwdWatts = fwdWatts;
+      }
+      const validSwr = Number.isFinite(swr) && swr >= 1.0 ? swr : null;
+      if (validSwr !== null && ((hasFwd && fwdWatts > 0) || (c.swrCount === 0 && validSwr > 1.0))) {
+        c.swrSum += validSwr;
+        c.swrCount += 1;
+      }
+      if (validSwr !== null && validSwr > c.peakSwr) {
+        c.peakSwr = validSwr;
+      }
+      const sampleSwr = validSwr !== null && ((hasFwd && fwdWatts > 0) || validSwr > 1.0) ? validSwr : null;
+      c.samples.push({ t: Math.max(0, now - c.startedAt), fwd: hasFwd ? fwdWatts : 0, swr: sampleSwr });
+      if (c.samples.length > 240) {
+        c.samples = c.samples.filter((_, idx) => idx % 2 === 0 || idx === c.samples.length - 1);
+      }
+      this._txCycleVersion++;
     }
 
     _computeTotalAmps(t) {
@@ -663,6 +747,12 @@
         this._decodedTextDirty = true;
       }
       Object.assign(this._state, patch);
+      if (
+        Object.prototype.hasOwnProperty.call(patch, 'txActive') ||
+        Object.prototype.hasOwnProperty.call(patch, 'atuTuning')
+      ) {
+        this._syncTxCycleState(Date.now());
+      }
       this._emitChange(changedKey || Object.keys(patch)[0] || 'state');
     }
 
@@ -1133,6 +1223,7 @@
 
         case 'txState': {
           this._state.txActive = Boolean(parsed.txActive);
+          this._syncTxCycleState(Date.now());
           if (!this._state.txActive && !this._state.atuTuning) {
             this._resetLiveTxMetersKeepingPeaks();
           }
@@ -1172,6 +1263,7 @@
           }
           if (typeof parsed.txActive === 'boolean') {
             this._state.txActive = parsed.txActive;
+            this._syncTxCycleState(Date.now());
             if (!this._state.txActive && !this._state.atuTuning) {
               this._resetLiveTxMetersKeepingPeaks();
             }
@@ -1208,6 +1300,7 @@
           ) {
             this._lastNonZeroTuneSwr = swr;
           }
+          this._recordTxCycleSample(fwdWatts, swr, m.updatedAt);
           this._recordSensorSample(200);
           this._emitChange('txMeters');
           return true;
@@ -1225,6 +1318,7 @@
           if ((this._state.txActive || this._state.atuTuning || watts > 0) && watts > (m.peakFwdWatts || 0)) {
             m.peakFwdWatts = watts;
           }
+          this._recordTxCycleSample(watts, null, m.updatedAt);
           this._recordSensorSample(200);
           this._emitChange('txMeters');
           return true;
@@ -1247,6 +1341,7 @@
           if (parsed.tuning) {
             this._state.atuTuning = true;
             this._state.atuTuneKind = parsed.tuneState;
+            this._syncTxCycleState(Date.now());
             if (!prevTuning) {
               this._lastNonZeroTuneSwr = null;
             }
@@ -1277,6 +1372,7 @@
             this._state.atuTuning = false;
             this._state.atuTuneKind = null;
             this._lastNonZeroTuneSwr = null;
+            this._syncTxCycleState(Date.now());
             if (!this._state.txActive) {
               this._resetLiveTxMetersKeepingPeaks();
             }

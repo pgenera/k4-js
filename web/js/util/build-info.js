@@ -6,8 +6,8 @@
   // Stamped automatically by .github/workflows/deploy-demo.yml on deploy
   // (and updated in-repo for direct static checkouts).
   const BUILD_INFO = Object.freeze({
-    commit: 'pip-tx-swap',
-    builtAt: '2026-12-25T13:36:00Z',
+    commit: 'pip-atu-spark',
+    builtAt: '2026-12-25T14:16:00Z',
   });
 
   function formatBuildLabel(info) {

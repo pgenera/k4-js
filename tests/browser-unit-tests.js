@@ -5364,10 +5364,12 @@
 
     let openState = null;
     let mutedToggled = 0;
+    let atuClicked = 0;
     const pop = new K4.PopoutView({
       getSnapshot: () => state.getSnapshot(),
       getAudioDiag: () => ({ muted: false }),
       onToggleMute: () => { mutedToggled += 1; },
+      onAtuTune: () => { atuClicked += 1; },
       onPttStart: () => {},
       onPttEnd: () => {},
       onStateChange: (v) => { openState = v; },
@@ -5381,36 +5383,78 @@
       assertEqual(pipDoc.querySelector('[data-testid="pip-vfo-b"]').textContent, 'B 14.230.000', 'VFO B rendered');
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, false, 'S-meter section visible in RX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, true, 'TX section hidden in RX');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-blocks"]').dataset.dual, 'false', 'Single RX mode sets dual=false');
       assert(pipDoc.querySelector('[data-testid="pip-smeter-val"]').textContent.includes('dBm'), 'S-meter dBm rendered');
+      assert(Boolean(pipDoc.querySelector('.pip-smeter-s9')), 'S9 reference mark rendered');
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-b"]').hidden, true, 'VFO B S-meter hidden when Sub RX off');
-      assert(pipDoc.body.textContent.includes('19.0A'), 'Footer includes total IS+PM amps (19.0A)');
-      assert(pipDoc.body.textContent.includes('PA 44°C'), 'Footer includes PA temp');
-      assert(pipDoc.body.textContent.includes('RTT 14ms'), 'Footer includes RTT');
+      assert(Boolean(pipDoc.querySelector('[data-testid="pip-metrics-grid"]')), '8-tile metrics grid present');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-volts"]').textContent.includes('13.2V'), 'Supply volts tile shows 13.2V');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-amps"]').textContent.includes('19.0A'), 'Current tile shows total IS+PM amps (19.0A)');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-pa"]').textContent.includes('44°C'), 'PA temp tile shows 44°C');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-pa"]').textContent.includes('LPA 40°'), 'PA temp tile shows LPA 40°');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-sys"]').textContent.includes('37°C'), 'SYS temp tile shows 37°C');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-rtt"]').textContent.includes('14ms'), 'LINK tile shows 14ms RTT');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-ant"]').textContent.includes('ANT 1'), 'ANT tile renders antenna label');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-pwr"]').textContent.includes('W'), 'TX SET tile renders power setting');
 
-      // Enabling Sub RX reveals the VFO B S-meter with live dBm readout
+      // ATU Tune button click + TU3/TU0 live state
+      const atuBtn = pipDoc.querySelector('[data-testid="pip-atu-btn"]');
+      assertEqual(atuBtn.disabled, false, 'ATU button enabled when connected');
+      assertEqual(atuBtn.textContent, 'ATU', 'ATU button labeled ATU in idle');
+      atuBtn.click();
+      assertEqual(atuClicked, 1, 'ATU button invokes onAtuTune callback');
+      state.applyParsedCat(K4.CatCodec.parseCommand('TU3;'));
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(atuBtn.textContent, 'STOP', 'ATU button shows STOP during TU3');
+      assertEqual(atuBtn.dataset.active, 'true', 'ATU button active during TU3');
+      state.applyParsedCat(K4.CatCodec.parseCommand('TU0;'));
+      pop.update(state.getSnapshot(), { muted: false }, true);
+      assertEqual(atuBtn.textContent, 'ATU', 'ATU button reverts to ATU after TU0');
+      assertEqual(atuBtn.dataset.active, 'false', 'ATU button inactive after TU0');
+
+      // Enabling Sub RX reveals the side-by-side VFO B S-meter with live dBm readout and OVF support
       state.applyParsedCat(K4.CatCodec.parseCommand('SB1;'));
       state.applyParsedCat(K4.CatCodec.parseCommand('SMH$048;'));
+      state.updateRx('B', { adcOverflow: true }, 'rxB.adcOverflow');
       pop.update(state.getSnapshot(), { muted: false }, true);
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, false, 'S-meter section visible in Dual RX');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-blocks"]').dataset.dual, 'true', 'Dual RX mode sets dual=true');
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-b"]').hidden, false, 'VFO B S-meter shown when Sub RX on');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-b-ovf"]').hidden, false, 'VFO B OVF badge shown on overflow');
       assert(pipDoc.querySelector('[data-testid="pip-smeter-b-val"]').textContent.includes('dBm'), 'VFO B S-meter dBm rendered');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, true, 'TX section still hidden in Dual RX');
 
-      // Entering TX replaces the S-meter(s) with TX meters
+      // Entering TX replaces S-meter(s) with TX meters and records cycle samples (ignoring 0W pause in avg SWR)
+      state.applyParsedCat(K4.CatCodec.parseCommand('PC095H;'));
       state.applyParsedCat(K4.CatCodec.parseCommand('TX;'));
-      state.applyParsedCat(K4.CatCodec.parseCommand('TM0312095125;'));
+      state.applyParsedCat(K4.CatCodec.parseCommand('TM003012080012;'));
+      state.applyParsedCat(K4.CatCodec.parseCommand('TM000000000000;'));
+      state.applyParsedCat(K4.CatCodec.parseCommand('TM004015100016;'));
       pop.update(state.getSnapshot(), { muted: false }, true);
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, true, 'S-meter section hidden during TX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, false, 'TX section visible during TX');
-      assert(pipDoc.querySelector('[data-testid="pip-tx-pwr"]').textContent.includes('W'), 'TX PWR rendered');
-      assert(pipDoc.querySelector('[data-testid="pip-tx-swr"]').textContent.includes(':1'), 'TX SWR rendered');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-tx-pwr"]').textContent, '100W', 'TX PWR renders 100W');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-tx-swr"]').textContent, '1.60:1', 'TX SWR renders 1.60:1');
+      assert(Boolean(pipDoc.querySelector('.pip-tx-sweet')), 'ALC sweet-spot marker rendered');
 
-      // Returning to RX restores both S-meters and hides TX meters
+      // Returning to RX restores both S-meters, hides TX meters, and displays last-TX average SWR & sparkline
       state.applyParsedCat(K4.CatCodec.parseCommand('RX;'));
       pop.update(state.getSnapshot(), { muted: false }, true);
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, false, 'S-meter section restored on RX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-b"]').hidden, false, 'VFO B S-meter restored on RX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, true, 'TX section hidden on RX');
+
+      const lastCycle = state.getSnapshot().lastTxCycle;
+      assert(Boolean(lastCycle), 'lastTxCycle finalized on return to RX');
+      assertApprox(lastCycle.avgSwr, 1.40, 0.01, 'lastTxCycle.avgSwr excludes 0W pause (1.40)');
+      assertEqual(lastCycle.peakFwdWatts, 100, 'lastTxCycle.peakFwdWatts is 100');
+      assertEqual(lastCycle.samples.length, 3, 'lastTxCycle recorded 3 samples');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-swr"]').textContent.includes('1.40:1'), 'SWR tile shows last-TX avg SWR 1.40:1 in RX');
+      assert(pipDoc.querySelector('[data-testid="pip-tile-swr"]').textContent.includes('AVG'), 'SWR tile tagged AVG in RX');
+      assert(pipDoc.querySelector('[data-testid="pip-spark-swr"]').textContent.includes('1.40:1'), 'Sparkline legend shows AVG SWR 1.40:1');
+      assert(pipDoc.querySelector('[data-testid="pip-spark-pwr"]').textContent.includes('100W'), 'Sparkline legend shows PWR 100W');
+      const sparkCanvas = pipDoc.querySelector('[data-testid="pip-tx-sparkline"]');
+      assert(Boolean(sparkCanvas) && sparkCanvas.width > 0 && sparkCanvas.height > 0, 'Sparkline canvas rendered with non-zero size');
 
       pipDoc.querySelector('[data-testid="pip-mute-btn"]').click();
       assertEqual(mutedToggled, 1, 'Mute button invokes callback');

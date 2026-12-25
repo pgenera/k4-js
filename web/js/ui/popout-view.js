@@ -5,6 +5,7 @@
 
   const PEAK_HOLD_MS = 350;
   const PEAK_DECAY_DB_PER_SEC = 18;
+  const S_TICK_LABELS = ['S1', '5', '9', '+40'];
 
   const MODE_LABELS = {
     1: 'LSB',
@@ -49,6 +50,34 @@
     const bw = Number(bwHz);
     if (!Number.isFinite(bw) || bw <= 0) return '';
     return bw >= 1000 ? `${(bw / 1000).toFixed(2).replace(/\.?0+$/, '')}k` : `${Math.round(bw)}Hz`;
+  }
+
+  function formatUtcHm() {
+    const d = new Date();
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}Z`;
+  }
+
+  function formatPowerVal(w, range) {
+    const val = Math.max(0, Number(w) || 0);
+    return (range === 'L' || val < 10) ? `${val.toFixed(1)}W` : `${Math.round(val)}W`;
+  }
+
+  function formatRxChips(rx, snap) {
+    const r = rx || {};
+    const chips = [];
+    if (Number(r.preamp) > 0) chips.push({ text: `PRE${r.preamp}`, on: true });
+    if (Number(r.attenDb) > 0) chips.push({ text: `ATT${r.attenDb}`, on: true });
+    if (r.nbOn) chips.push({ text: 'NB', on: true });
+    if (r.nrOn) chips.push({ text: r.nrMode === 'ssnr' ? 'SSNR' : 'NR', on: true });
+    if (r.notchOn) chips.push({ text: 'NTCH', on: true });
+    if (r.apfOn) chips.push({ text: 'APF', on: true });
+    if (snap && snap.diversityEnabled) chips.push({ text: 'DIV', on: true });
+
+    const agcLabel = r.agc === 0 ? 'AGC-OFF' : (r.agc === 2 ? 'AGC-S' : 'AGC-F');
+    if (chips.length < 4) {
+      chips.push({ text: agcLabel, on: false });
+    }
+    return chips.slice(0, 4);
   }
 
   function formatSUnit(dBm) {
@@ -103,6 +132,7 @@
       --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
     html, body {
       width: 100%;
       height: 100%;
@@ -116,16 +146,17 @@
     .pip-root {
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 5px;
       height: 100%;
-      padding: 8px 10px;
+      padding: 6px 8px;
     }
     .pip-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      min-height: 24px;
+      min-height: 22px;
+      flex: 0 0 auto;
     }
     .pip-status {
       display: flex;
@@ -163,6 +194,7 @@
       color: var(--cyan);
       border: 1px solid rgba(56, 189, 248, 0.3);
       letter-spacing: 0.04em;
+      flex-shrink: 0;
     }
     .pip-state-pill[data-mode="tx"] {
       background: rgba(244, 63, 94, 0.22);
@@ -173,6 +205,15 @@
       background: rgba(245, 158, 11, 0.22);
       color: #fcd34d;
       border-color: rgba(245, 158, 11, 0.65);
+    }
+    .pip-utc {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .pip-actions {
       display: flex;
@@ -200,6 +241,11 @@
       border-color: rgba(56, 189, 248, 0.55);
       color: var(--cyan);
     }
+    .pip-btn--atu[data-active="true"] {
+      background: rgba(245, 158, 11, 0.28);
+      border-color: rgba(245, 158, 11, 0.85);
+      color: #fef3c7;
+    }
     .pip-btn--ptt[data-active="true"] {
       background: rgba(244, 63, 94, 0.35);
       border-color: rgba(244, 63, 94, 0.85);
@@ -207,10 +253,11 @@
     }
 
     .pip-vfo-card {
+      flex: 0 0 auto;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 7px;
-      padding: 6px 9px;
+      padding: 5px 8px;
       display: flex;
       flex-direction: column;
       gap: 3px;
@@ -224,7 +271,7 @@
     .pip-vfo-a {
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 24px;
+      font-size: 23px;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--cyan);
@@ -250,41 +297,212 @@
     .pip-badge--bw { color: var(--muted); font-weight: 600; }
     .pip-badge--split { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
     .pip-badge--rit { background: rgba(56, 189, 248, 0.16); color: var(--cyan); }
+    .pip-badge--xit { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
     .pip-vfo-b-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 6px;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--muted);
+    }
+    .pip-vfo-b-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .pip-vfo-b-freq { color: var(--green); font-weight: 600; }
     .pip-vfo-b-row[data-dim="true"] .pip-vfo-b-freq { color: var(--dim); }
+    .pip-rx-chips {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .pip-chip {
+      font-family: var(--mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: rgba(148, 163, 184, 0.12);
+      color: var(--muted);
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    .pip-chip--on {
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--cyan);
+    }
 
     .pip-meter-card {
-      flex: 1;
-      justify-content: center;
+      flex: 0 0 auto;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 7px;
-      padding: 6px 9px;
+      padding: 5px 8px;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 0;
     }
-    .pip-meter-card[data-mode="tx"] { border-color: rgba(244, 63, 94, 0.42); }
-    .pip-meter-card[data-mode="tune"] { border-color: rgba(245, 158, 11, 0.42); }
-    .pip-s-section {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
+    .pip-meter-card[data-mode="tx"] { border-color: rgba(234, 88, 12, 0.55); }
+    .pip-meter-card[data-mode="tune"] { border-color: rgba(245, 158, 11, 0.55); }
+
+    /* Consistent S-Meter presentation (matches SMeterWidget in top bar) */
+    .pip-s-section { display: block; }
     .pip-s-section[hidden] { display: none; }
+    .pip-s-blocks {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+      width: 100%;
+    }
+    .pip-s-blocks[data-dual="true"] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .pip-s-block {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .pip-s-block[hidden] { display: none; }
+    .pip-s-blocks[data-dual="true"] .pip-s-block--b {
+      border-left: 1px solid var(--border);
+      padding-left: 8px;
+    }
+    .pip-s-head {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      min-width: 0;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 10.5px;
+      line-height: 1;
+    }
+    .pip-s-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 800;
+      line-height: 1;
+      flex: 0 0 auto;
+    }
+    .pip-s-badge--a {
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+    }
+    .pip-s-badge--b {
+      color: #22c55e;
+      background: rgba(34, 197, 94, 0.14);
+      border: 1px solid rgba(34, 197, 94, 0.42);
+    }
+    .pip-s-ovf {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 14px;
+      padding: 0 4px;
+      border-radius: 3px;
+      border: 1px solid rgba(244, 63, 94, 0.65);
+      background: rgba(244, 63, 94, 0.22);
+      color: #ffe4e6;
+      font-size: 8.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      line-height: 1;
+      flex: 0 0 auto;
+    }
+    .pip-s-ovf[hidden] { display: none; }
+    .pip-s-val {
+      margin-left: auto;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .pip-s-dbm { color: var(--muted); font-weight: 500; }
+    .pip-smeter-track {
+      position: relative;
+      width: 100%;
+      height: 7px;
+      border-radius: 3px;
+      background: rgba(148, 163, 184, 0.14);
+      overflow: hidden;
+    }
+    .pip-smeter-track::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background: repeating-linear-gradient(90deg, transparent 0 5px, rgba(9, 11, 16, 0.58) 5px 6.5px);
+      pointer-events: none;
+    }
+    .pip-smeter-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #14B8A6 0%, #38BDF8 55%, #FACC15 72%, #F97316 100%);
+      transition: width 60ms linear;
+    }
+    .pip-smeter-fill--b {
+      background: linear-gradient(90deg, #16A34A 0%, #22C55E 58%, #EAB308 76%, #F97316 100%);
+    }
+    .pip-smeter-s9 {
+      position: absolute;
+      left: 57.45%;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      background: rgba(248, 250, 252, 0.45);
+      pointer-events: none;
+      z-index: 3;
+    }
+    .pip-smeter-peak {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #F8FAFC;
+      border-radius: 1px;
+      transform: translateX(-1px);
+      pointer-events: none;
+      z-index: 3;
+    }
+    .pip-smeter-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 9px;
+      color: #CBD5E1;
+      line-height: 1;
+    }
+    .pip-smeter-tick-hi {
+      color: #FACC15;
+      font-weight: 700;
+    }
+
+    /* Consistent TX Meter Cluster (matches SMeterWidget TX cluster) */
     .pip-tx-section {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 4px;
     }
     .pip-tx-section[hidden] { display: none; }
     .pip-tx-card-head {
@@ -292,125 +510,189 @@
       align-items: center;
       justify-content: space-between;
       font-family: var(--mono);
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
+      font-size: 9.5px;
+      font-weight: 800;
+      line-height: 1;
     }
-    .pip-tx-vfo { color: #fda4af; }
-    .pip-tx-vfo[data-mode="tune"] { color: #fcd34d; }
-    .pip-tx-tag { color: #fda4af; }
-    .pip-tx-tag[data-mode="tune"] { color: #fcd34d; }
-    .pip-s-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      font-family: var(--mono);
-      font-variant-numeric: tabular-nums;
-      font-size: 11px;
-    }
-    .pip-s-label { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.05em; }
-    .pip-s-val { font-weight: 700; color: var(--text); }
-    .pip-s-val .pip-s-dbm { color: var(--muted); font-weight: 500; }
-    .pip-bar-track {
-      position: relative;
-      height: 8px;
-      border-radius: 4px;
-      background: #070a10;
-      border: 1px solid rgba(148, 163, 184, 0.14);
-      overflow: hidden;
-    }
-    .pip-bar-fill {
-      height: 100%;
-      width: 0%;
+    .pip-tx-vfo {
+      padding: 1px 5px;
       border-radius: 3px;
-      transition: width 45ms linear;
+      color: #FFF7ED;
+      background: #EA580C;
+      border: 1px solid #FB923C;
     }
-    .pip-bar-fill--s {
-      background: linear-gradient(90deg, #22c55e 0%, #38bdf8 55%, #f59e0b 74%, #f43f5e 100%);
+    .pip-tx-tag {
+      letter-spacing: 0.06em;
+      color: #FDBA74;
     }
-    .pip-bar-fill--sb {
-      background: linear-gradient(90deg, #10b981 0%, #34d399 55%, #f59e0b 74%, #f43f5e 100%);
-    }
-    .pip-s-b-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      margin-top: 1px;
-    }
-    .pip-s-b-wrap[hidden] { display: none; }
-    .pip-s-label--b { color: var(--green); }
-    .pip-bar-peak {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      width: 2px;
-      background: #f8fafc;
-      box-shadow: 0 0 4px rgba(248, 250, 252, 0.7);
-      pointer-events: none;
-    }
-    .pip-s-ticks {
-      display: flex;
-      justify-content: space-between;
-      font-family: var(--mono);
-      font-size: 9px;
-      color: var(--dim);
-      margin-top: -2px;
-    }
-    .pip-root[data-sub="true"] .pip-s-section { gap: 4px; }
-    .pip-root[data-sub="true"] .pip-bar-track { height: 7px; }
-
+    .pip-tx-tag[data-mode="tune"] { color: #FCD34D; }
     .pip-tx-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px 10px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 10px;
     }
     .pip-tx-row {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
     }
     .pip-tx-head {
       display: flex;
       justify-content: space-between;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 10px;
+      font-size: 9.5px;
+      line-height: 1;
     }
     .pip-tx-k { color: var(--muted); font-weight: 700; }
     .pip-tx-v { color: var(--text); font-weight: 700; }
     .pip-tx-track {
-      height: 6px;
-      border-radius: 3px;
-      background: #070a10;
-      border: 1px solid rgba(148, 163, 184, 0.12);
+      position: relative;
+      height: 5px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.08);
       overflow: hidden;
     }
+    .pip-tx-sweet {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 57.1%;
+      width: 14.3%;
+      background: rgba(249, 115, 22, 0.24);
+      border-left: 1px solid rgba(251, 146, 60, 0.72);
+      border-right: 1px solid rgba(251, 146, 60, 0.72);
+      pointer-events: none;
+      z-index: 1;
+    }
     .pip-tx-fill {
+      position: absolute;
+      inset: 0 auto 0 0;
       height: 100%;
       width: 0%;
       border-radius: 2px;
-      background: var(--cyan);
-      transition: width 45ms linear;
+      transition: width 55ms linear, background-color 100ms ease;
     }
-    .pip-tx-fill[data-lvl="ok"] { background: var(--green); }
-    .pip-tx-fill[data-lvl="warn"] { background: var(--amber); }
-    .pip-tx-fill[data-lvl="crit"] { background: var(--red); }
+    .pip-tx-fill--pwr { background: linear-gradient(90deg, #EA580C 0%, #FB923C 100%); }
+    .pip-tx-fill--swr { background: #22C55E; }
+    .pip-tx-fill--swr[data-lvl="ok"] { background: #22C55E; }
+    .pip-tx-fill--swr[data-lvl="warn"] { background: #F59E0B; }
+    .pip-tx-fill--swr[data-lvl="crit"] { background: #F43F5E; }
+    .pip-tx-fill--alc { background: #FB923C; }
+    .pip-tx-fill--alc[data-lvl="hot"] { background: #F43F5E; }
+    .pip-tx-fill--cmp { background: #F59E0B; }
 
-    .pip-foot {
-      margin-top: auto;
+    /* Last TX Cycle Sparkline Card */
+    .pip-spark-card {
+      flex: 1;
+      min-height: 54px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 4px 7px;
       display: flex;
-      align-items: center;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .pip-spark-head {
+      display: flex;
+      align-items: baseline;
       justify-content: space-between;
       gap: 6px;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 10px;
-      color: var(--muted);
-      padding: 2px 2px 0;
-      border-top: 1px solid rgba(148, 163, 184, 0.12);
+      font-size: 9.5px;
+      line-height: 1.1;
+      flex: 0 0 auto;
+      white-space: nowrap;
     }
-    .pip-metric[data-lvl="warn"] { color: var(--amber); font-weight: 700; }
-    .pip-metric[data-lvl="crit"] { color: var(--red); font-weight: 700; }
+    .pip-spark-title {
+      color: var(--muted);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .pip-spark-legend {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pip-spark-pwr { color: #FB923C; font-weight: 700; }
+    .pip-spark-swr { color: var(--green); font-weight: 700; }
+    .pip-spark-swr[data-lvl="warn"] { color: var(--amber); }
+    .pip-spark-swr[data-lvl="crit"] { color: var(--red); }
+    .pip-spark-swr[data-lvl="muted"] { color: var(--muted); }
+    .pip-spark-canvas-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 28px;
+      width: 100%;
+    }
+    .pip-spark-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Dense 4x2 Metrics Grid */
+    .pip-metrics-grid {
+      flex: 0 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .pip-tile {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 6px;
+      min-height: 34px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      min-width: 0;
+    }
+    .pip-tile[data-lvl="warn"] { border-color: rgba(245, 158, 11, 0.45); }
+    .pip-tile[data-lvl="crit"] { border-color: rgba(244, 63, 94, 0.55); }
+    .pip-tile-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 3px;
+      font-family: var(--mono);
+      font-size: 8.5px;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+    .pip-tile-k {
+      color: var(--dim);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .pip-tile-sub {
+      color: var(--muted);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pip-tile-sub[data-tone="ok"] { color: var(--green); }
+    .pip-tile-sub[data-tone="warn"] { color: var(--amber); }
+    .pip-tile-sub[data-tone="accent"] { color: var(--cyan); }
+    .pip-tile-v {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pip-tile[data-lvl="warn"] .pip-tile-v { color: var(--amber); }
+    .pip-tile[data-lvl="crit"] .pip-tile-v { color: var(--red); }
   `;
 
   /**
@@ -425,6 +707,7 @@
       this._onToggleMute = typeof opts.onToggleMute === 'function' ? opts.onToggleMute : null;
       this._onPttStart = typeof opts.onPttStart === 'function' ? opts.onPttStart : null;
       this._onPttEnd = typeof opts.onPttEnd === 'function' ? opts.onPttEnd : null;
+      this._onAtuTune = typeof opts.onAtuTune === 'function' ? opts.onAtuTune : null;
       this._onStepVfo = typeof opts.onStepVfo === 'function' ? opts.onStepVfo : null;
       this._onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : null;
 
@@ -437,6 +720,8 @@
       this._pendingRender = false;
       this._lastSnapshot = null;
       this._lastAudioDiag = null;
+      this._lastChipKey = '';
+      this._lastSparkKey = '';
     }
 
     static isDocumentPipSupported() {
@@ -469,11 +754,11 @@
       let win = null;
       if (PopoutView.isDocumentPipSupported()) {
         win = await globalThis.documentPictureInPicture.requestWindow({
-          width: 390,
-          height: 240,
+          width: 400,
+          height: 312,
         });
       } else if (typeof globalThis.open === 'function') {
-        win = globalThis.open('', 'k4-mini-rig', 'popup=yes,width=390,height=240');
+        win = globalThis.open('', 'k4-mini-rig', 'popup=yes,width=400,height=312');
       }
       if (!win) {
         return false;
@@ -507,6 +792,8 @@
       }
       this._rafId = 0;
       this._pendingRender = false;
+      this._lastChipKey = '';
+      this._lastSparkKey = '';
       const wasOpen = Boolean(this._win);
       this._win = null;
       this._refs = null;
@@ -517,6 +804,7 @@
 
     _mountInto(win) {
       this._win = win;
+      this._lastChipKey = '';
       const doc = win.document;
       doc.title = 'K4 Mini-Rig';
       if (doc.head) {
@@ -542,7 +830,9 @@
       const dot = el('span', 'pip-dot');
       const host = el('span', 'pip-host', 'Disconnected');
       const statePill = el('span', 'pip-state-pill', 'RX');
-      statusWrap.append(dot, host, statePill);
+      const utcEl = el('span', 'pip-utc', '--:--Z');
+      utcEl.dataset.testid = 'pip-utc';
+      statusWrap.append(dot, host, statePill, utcEl);
 
       const actions = el('div', 'pip-actions');
       const muteBtn = el('button', 'pip-btn', 'MUTE');
@@ -574,7 +864,15 @@
       pttBtn.addEventListener('pointercancel', releasePtt);
       pttBtn.addEventListener('lostpointercapture', releasePtt);
 
-      actions.append(muteBtn, pttBtn);
+      const atuBtn = el('button', 'pip-btn pip-btn--atu', 'ATU');
+      atuBtn.type = 'button';
+      atuBtn.dataset.testid = 'pip-atu-btn';
+      atuBtn.disabled = true;
+      atuBtn.addEventListener('click', () => {
+        if (!atuBtn.disabled && this._onAtuTune) this._onAtuTune();
+      });
+
+      actions.append(muteBtn, atuBtn, pttBtn);
       head.append(statusWrap, actions);
 
       // 2. VFO Card
@@ -597,84 +895,70 @@
       splitBadge.hidden = true;
       const ritBadge = el('span', 'pip-badge pip-badge--rit', 'RIT');
       ritBadge.hidden = true;
-      vfoMeta.append(modeBadge, bwBadge, splitBadge, ritBadge);
+      const xitBadge = el('span', 'pip-badge pip-badge--xit', 'XIT');
+      xitBadge.hidden = true;
+      vfoMeta.append(modeBadge, bwBadge, splitBadge, ritBadge, xitBadge);
       vfoARow.append(vfoAFreq, vfoMeta);
 
       const vfoBRow = el('div', 'pip-vfo-b-row');
+      const vfoBLeft = el('div', 'pip-vfo-b-left');
       const vfoBFreq = el('span', 'pip-vfo-b-freq', 'B 14.074.000');
       vfoBFreq.dataset.testid = 'pip-vfo-b';
       const vfoBMeta = el('span', '', 'SUB OFF');
-      vfoBRow.append(vfoBFreq, vfoBMeta);
+      vfoBLeft.append(vfoBFreq, vfoBMeta);
+      const rxChips = el('div', 'pip-rx-chips');
+      rxChips.dataset.testid = 'pip-rx-chips';
+      vfoBRow.append(vfoBLeft, rxChips);
       vfoCard.append(vfoARow, vfoBRow);
 
-      // 3. S-Meter + TX Meters Card
+      // 3. S-Meter / TX-Meter Swappable Card (consistent with SMeterWidget)
       const meterCard = el('div', 'pip-meter-card');
 
-      const sHead = el('div', 'pip-s-head');
-      const sLabel = el('span', 'pip-s-label', 'S-METER');
-      const sVal = el('span', 'pip-s-val');
-      sVal.dataset.testid = 'pip-smeter-val';
-      const sUnit = el('span', '', 'S0');
-      const sDbm = el('span', 'pip-s-dbm', ' · -127 dBm');
-      sVal.append(sUnit, sDbm);
-      sHead.append(sLabel, sVal);
+      const makeRxMeterBlock = (rx) => {
+        const isB = rx === 'B';
+        const suffix = isB ? 'b' : 'a';
+        const block = el('div', `pip-s-block pip-s-block--${suffix}`);
+        block.dataset.testid = isB ? 'pip-smeter-b' : 'pip-smeter-a';
+        if (isB) block.hidden = true;
 
-      const sTrack = el('div', 'pip-bar-track');
-      const sFill = el('div', 'pip-bar-fill pip-bar-fill--s');
-      const sPeak = el('div', 'pip-bar-peak');
-      sPeak.style.left = '0%';
-      sTrack.append(sFill, sPeak);
+        const mHead = el('div', 'pip-s-head');
+        const badge = el('span', `pip-s-badge pip-s-badge--${suffix}`, rx);
+        const ovf = el('span', 'pip-s-ovf', 'OVF');
+        ovf.dataset.testid = isB ? 'pip-smeter-b-ovf' : 'pip-smeter-ovf';
+        ovf.hidden = true;
+        const val = el('span', 'pip-s-val');
+        val.dataset.testid = isB ? 'pip-smeter-b-val' : 'pip-smeter-val';
+        const unit = el('span', '', 'S0');
+        const dbm = el('span', 'pip-s-dbm', ' · -127 dBm');
+        val.append(unit, dbm);
+        mHead.append(badge, ovf, val);
 
-      const sBWrap = el('div', 'pip-s-b-wrap');
-      sBWrap.dataset.testid = 'pip-smeter-b';
-      sBWrap.hidden = true;
-      const sBHead = el('div', 'pip-s-head');
-      const sBLabel = el('span', 'pip-s-label pip-s-label--b', 'S-METER B');
-      const sBVal = el('span', 'pip-s-val');
-      sBVal.dataset.testid = 'pip-smeter-b-val';
-      const sUnitB = el('span', '', 'S0');
-      const sDbmB = el('span', 'pip-s-dbm', ' · -127 dBm');
-      sBVal.append(sUnitB, sDbmB);
-      sBHead.append(sBLabel, sBVal);
+        const track = el('div', 'pip-smeter-track');
+        const s9 = el('div', 'pip-smeter-s9');
+        const fill = el('div', isB ? 'pip-smeter-fill pip-smeter-fill--b' : 'pip-smeter-fill');
+        const peak = el('div', 'pip-smeter-peak');
+        peak.style.left = '0%';
+        track.append(s9, fill, peak);
 
-      const sBTrack = el('div', 'pip-bar-track');
-      const sFillB = el('div', 'pip-bar-fill pip-bar-fill--sb');
-      const sPeakB = el('div', 'pip-bar-peak');
-      sPeakB.style.left = '0%';
-      sBTrack.append(sFillB, sPeakB);
-      sBWrap.append(sBHead, sBTrack);
+        const ticks = el('div', 'pip-smeter-ticks');
+        for (let i = 0; i < S_TICK_LABELS.length; i++) {
+          const t = S_TICK_LABELS[i];
+          ticks.appendChild(el('span', i >= 2 ? 'pip-smeter-tick-hi' : '', t));
+        }
 
-      const sTicks = el('div', 'pip-s-ticks');
-      for (const t of ['S1', 'S5', 'S9', '+20', '+40']) {
-        sTicks.appendChild(el('span', '', t));
-      }
-
-      const txGrid = el('div', 'pip-tx-grid');
-      txGrid.dataset.testid = 'pip-tx-meters';
-      const makeTxBar = (key, label) => {
-        const row = el('div', 'pip-tx-row');
-        const h = el('div', 'pip-tx-head');
-        const k = el('span', 'pip-tx-k', label);
-        const v = el('span', 'pip-tx-v', '—');
-        v.dataset.testid = `pip-tx-${key}`;
-        h.append(k, v);
-        const tr = el('div', 'pip-tx-track');
-        const fl = el('div', 'pip-tx-fill');
-        tr.appendChild(fl);
-        row.append(h, tr);
-        txGrid.appendChild(row);
-        return { v, fl };
-      };
-      const txBars = {
-        pwr: makeTxBar('pwr', 'PWR'),
-        swr: makeTxBar('swr', 'SWR'),
-        alc: makeTxBar('alc', 'ALC'),
-        cmp: makeTxBar('cmp', 'CMP'),
+        block.append(mHead, track, ticks);
+        return { root: block, ovf, unit, dbm, fill, peak };
       };
 
       const sSection = el('div', 'pip-s-section');
       sSection.dataset.testid = 'pip-smeter-section';
-      sSection.append(sHead, sTrack, sBWrap, sTicks);
+      const sBlocks = el('div', 'pip-s-blocks');
+      sBlocks.dataset.testid = 'pip-smeter-blocks';
+      sBlocks.dataset.dual = 'false';
+      const sBlockA = makeRxMeterBlock('A');
+      const sBlockB = makeRxMeterBlock('B');
+      sBlocks.append(sBlockA.root, sBlockB.root);
+      sSection.appendChild(sBlocks);
 
       const txSection = el('div', 'pip-tx-section');
       txSection.dataset.testid = 'pip-tx-section';
@@ -683,38 +967,108 @@
       const txVfoLabel = el('span', 'pip-tx-vfo', 'TX A');
       const txTag = el('span', 'pip-tx-tag', 'ON AIR');
       txCardHead.append(txVfoLabel, txTag);
+
+      const txGrid = el('div', 'pip-tx-grid');
+      txGrid.dataset.testid = 'pip-tx-meters';
+      const makeTxBar = (key, label, fillCls, withSweetSpot) => {
+        const row = el('div', 'pip-tx-row');
+        const h = el('div', 'pip-tx-head');
+        const k = el('span', 'pip-tx-k', label);
+        const v = el('span', 'pip-tx-v', '—');
+        v.dataset.testid = `pip-tx-${key}`;
+        h.append(k, v);
+        const tr = el('div', 'pip-tx-track');
+        if (withSweetSpot) {
+          tr.appendChild(el('div', 'pip-tx-sweet'));
+        }
+        const fl = el('div', `pip-tx-fill ${fillCls}`);
+        tr.appendChild(fl);
+        row.append(h, tr);
+        txGrid.appendChild(row);
+        return { v, fl };
+      };
+      const txBars = {
+        pwr: makeTxBar('pwr', 'PWR', 'pip-tx-fill--pwr', false),
+        swr: makeTxBar('swr', 'SWR', 'pip-tx-fill--swr', false),
+        alc: makeTxBar('alc', 'ALC', 'pip-tx-fill--alc', true),
+        cmp: makeTxBar('cmp', 'CMP', 'pip-tx-fill--cmp', false),
+      };
       txSection.append(txCardHead, txGrid);
 
       meterCard.append(sSection, txSection);
 
-      // 4. Footer Key Metrics
-      const foot = el('div', 'pip-foot');
-      const mVolts = el('span', 'pip-metric', '— V');
-      const mAmps = el('span', 'pip-metric', '— A');
-      const mTemp = el('span', 'pip-metric', 'PA —°C');
-      const mRtt = el('span', 'pip-metric', 'RTT —');
-      foot.append(mVolts, mAmps, mTemp, mRtt);
+      // 4. Dense 8-Tile Metrics Grid
+      const metricsGrid = el('div', 'pip-metrics-grid');
+      metricsGrid.dataset.testid = 'pip-metrics-grid';
+      const makeTile = (key, label) => {
+        const tile = el('div', 'pip-tile');
+        tile.dataset.testid = `pip-tile-${key}`;
+        const top = el('div', 'pip-tile-top');
+        const k = el('span', 'pip-tile-k', label);
+        const sub = el('span', 'pip-tile-sub', '');
+        top.append(k, sub);
+        const v = el('div', 'pip-tile-v', '—');
+        tile.append(top, v);
+        metricsGrid.appendChild(tile);
+        return { tile, sub, v };
+      };
+      const tiles = {
+        ant: makeTile('ant', 'ANT'),
+        pwr: makeTile('pwr', 'TX SET'),
+        swr: makeTile('swr', 'SWR'),
+        rtt: makeTile('rtt', 'LINK'),
+        volts: makeTile('volts', 'SUPPLY'),
+        amps: makeTile('amps', 'CURRENT'),
+        pa: makeTile('pa', 'PA TEMP'),
+        sys: makeTile('sys', 'SYS TEMP'),
+      };
 
-      root.append(head, vfoCard, meterCard, foot);
+      // 4. Last TX Cycle PWR / SWR Sparkline Card
+      const sparkCard = el('div', 'pip-spark-card');
+      sparkCard.dataset.testid = 'pip-tx-spark-card';
+      const sparkHead = el('div', 'pip-spark-head');
+      const sparkTitle = el('span', 'pip-spark-title', 'LAST TX');
+      sparkTitle.dataset.testid = 'pip-spark-title';
+      const sparkLegend = el('div', 'pip-spark-legend');
+      const sparkPwr = el('span', 'pip-spark-pwr', 'PWR —');
+      sparkPwr.dataset.testid = 'pip-spark-pwr';
+      const sparkSwr = el('span', 'pip-spark-swr', 'AVG SWR —');
+      sparkSwr.dataset.testid = 'pip-spark-swr';
+      sparkSwr.dataset.lvl = 'muted';
+      sparkLegend.append(sparkPwr, sparkSwr);
+      sparkHead.append(sparkTitle, sparkLegend);
+      const sparkCanvasWrap = el('div', 'pip-spark-canvas-wrap');
+      const sparkCanvas = doc.createElement('canvas');
+      sparkCanvas.className = 'pip-spark-canvas';
+      sparkCanvas.dataset.testid = 'pip-tx-sparkline';
+      sparkCanvasWrap.appendChild(sparkCanvas);
+      sparkCard.append(sparkHead, sparkCanvasWrap);
+
+      root.append(head, vfoCard, meterCard, sparkCard, metricsGrid);
       doc.body.appendChild(root);
 
       this._refs = {
+        doc,
         root,
         meterCard,
-        sSection, txSection, txVfoLabel, txTag,
-        dot, host, statePill, muteBtn, pttBtn,
-        vfoAFreq, modeBadge, bwBadge, splitBadge, ritBadge,
-        vfoBRow, vfoBFreq, vfoBMeta,
-        sLabel, sUnit, sDbm, sFill, sPeak,
-        sBWrap, sUnitB, sDbmB, sFillB, sPeakB,
+        sSection, sBlocks, sBlockA, sBlockB,
+        txSection, txVfoLabel, txTag,
+        sparkTitle, sparkPwr, sparkSwr, sparkCanvas,
+        dot, host, statePill, utcEl, muteBtn, atuBtn, pttBtn,
+        vfoAFreq, modeBadge, bwBadge, splitBadge, ritBadge, xitBadge,
+        vfoBRow, vfoBFreq, vfoBMeta, rxChips,
         txGrid, txBars,
-        mVolts, mAmps, mTemp, mRtt,
+        tiles,
       };
 
       const onClose = () => this._teardownRefs();
       win.addEventListener('pagehide', onClose, { once: true });
       win.addEventListener('beforeunload', onClose, { once: true });
       win.addEventListener('blur', releasePtt);
+      win.addEventListener('resize', () => {
+        this._lastSparkKey = '';
+        if (this.isOpen()) this._renderNow();
+      });
     }
 
     update(snapshot, audioDiag, immediate = false) {
@@ -753,6 +1107,7 @@
       r.host.textContent = connected
         ? (conn.radioId || 'K4')
         : (status === 'connecting' || status === 'authenticating' ? 'Connecting…' : 'Disconnected');
+      r.utcEl.textContent = formatUtcHm();
 
       const txActive = Boolean(snap.txActive);
       const atuTuning = Boolean(snap.atuTuning);
@@ -781,6 +1136,15 @@
         r.pttBtn.dataset.active = 'false';
       }
 
+      r.atuBtn.hidden = snap.hasAtu === false;
+      const canAtu = connected && !isDemo && !snap.txInhibit && snap.hasAtu !== false && Boolean(this._onAtuTune) && (!txActive || atuTuning);
+      r.atuBtn.disabled = !canAtu;
+      r.atuBtn.textContent = atuTuning ? 'STOP' : 'ATU';
+      r.atuBtn.dataset.active = atuTuning ? 'true' : 'false';
+      r.atuBtn.title = atuTuning
+        ? 'Click to abort ATU Tune'
+        : 'Click to ATU Tune (tap again within 5s for Full Search)';
+
       // VFO A & B
       const rxA = snap.rxA || {};
       const rxB = snap.rxB || {};
@@ -792,11 +1156,12 @@
       r.bwBadge.hidden = !bwTxt;
       r.splitBadge.hidden = !split;
       const ritOn = Boolean(rxA.ritOn);
-      const ritHz = Number(rxA.ritHz) || 0;
+      const ritHz = Math.round(Number(rxA.ritOffsetHz !== undefined ? rxA.ritOffsetHz : rxA.ritHz) || 0);
       r.ritBadge.hidden = !ritOn;
       if (ritOn) {
         r.ritBadge.textContent = `RIT ${ritHz >= 0 ? '+' : ''}${ritHz}`;
       }
+      r.xitBadge.hidden = !snap.xitEnabled;
 
       const subOn = Boolean(snap.subRxEnabled);
       r.root.dataset.sub = subOn ? 'true' : 'false';
@@ -806,82 +1171,375 @@
         : (split ? `TX ${formatMode(rxB)}` : 'SUB OFF');
       r.vfoBRow.dataset.dim = (subOn || split) ? 'false' : 'true';
 
+      // Compact RX-A DSP/RF status chips (dirty-checked)
+      const chips = formatRxChips(rxA, snap);
+      const chipKey = chips.map((c) => `${c.text}:${c.on ? 1 : 0}`).join('|');
+      if (chipKey !== this._lastChipKey) {
+        this._lastChipKey = chipKey;
+        r.rxChips.textContent = '';
+        for (let i = 0; i < chips.length; i++) {
+          const c = chips[i];
+          const elChip = r.doc.createElement('span');
+          elChip.className = c.on ? 'pip-chip pip-chip--on' : 'pip-chip';
+          elChip.textContent = c.text;
+          r.rxChips.appendChild(elChip);
+        }
+      }
+
       // Swap S-meter(s) and TX meters in place (matching main UI & K4 front panel)
+      const tm = snap.txMeters || {};
+      const fwd = Number(tm.fwdWatts) || 0;
+      const pkFwd = Number(tm.peakFwdWatts) || 0;
+      const liveSwr = Number(tm.swr) >= 1.0 ? Number(tm.swr) : null;
+      const pkSwr = Number(tm.peakSwr) >= 1.0 ? Number(tm.peakSwr) : null;
+      const atuSwr = Number(snap.atuMatchedSwr) >= 1.0 ? Number(snap.atuMatchedSwr) : null;
+      const txDisplaySwr = liveSwr || pkSwr || atuSwr || 1.0;
+      const alc = Number(tm.alcBars) || 0;
+      const cmp = Number(tm.compDb) || 0;
+      const powerRange = snap.powerRange || snap.txPowerRange;
+      const powerWatts = Number(snap.powerWatts !== undefined ? snap.powerWatts : snap.txPowerWatts) || 0;
+      const qrp = powerRange === 'L' || (powerWatts > 0 && powerWatts <= 10);
+      const maxPwr = qrp ? 10 : 110;
+
       r.meterCard.dataset.mode = (atuTuning || (txActive && isTest)) ? 'tune' : (txOrTune ? 'tx' : 'rx');
       r.sSection.hidden = txOrTune;
       r.txSection.hidden = !txOrTune;
 
       if (!txOrTune) {
         const now = performance.now();
-        const rawDbm = Number.isFinite(rxA.sMeterDbm) ? rxA.sMeterDbm : -127;
-        const peakDbm = stepPeak(now, rawDbm, this._peakA);
-        r.sLabel.textContent = subOn ? 'S-METER A' : 'S-METER';
-        r.sUnit.textContent = formatSUnit(rawDbm);
-        r.sDbm.textContent = ` · ${Math.round(rawDbm)} dBm`;
-        r.sFill.style.width = `${dbmToPct(rawDbm).toFixed(1)}%`;
-        r.sPeak.style.left = `${dbmToPct(peakDbm).toFixed(1)}%`;
+        r.sBlocks.dataset.dual = subOn ? 'true' : 'false';
 
-        r.sBWrap.hidden = !subOn;
+        const updateRxBlock = (blk, rxState, peakState) => {
+          const rawDbm = Number.isFinite(rxState.sMeterDbm) ? rxState.sMeterDbm : -127;
+          const peakDbm = stepPeak(now, rawDbm, peakState);
+          blk.ovf.hidden = !rxState.adcOverflow;
+          blk.unit.textContent = formatSUnit(rawDbm);
+          blk.dbm.textContent = ` · ${Math.round(rawDbm)} dBm`;
+          blk.fill.style.width = `${dbmToPct(rawDbm).toFixed(1)}%`;
+          blk.peak.style.left = `${dbmToPct(peakDbm).toFixed(1)}%`;
+        };
+
+        updateRxBlock(r.sBlockA, rxA, this._peakA);
+        r.sBlockB.root.hidden = !subOn;
         if (subOn) {
-          const rawDbmB = Number.isFinite(rxB.sMeterDbm) ? rxB.sMeterDbm : -127;
-          const peakDbmB = stepPeak(now, rawDbmB, this._peakB);
-          r.sUnitB.textContent = formatSUnit(rawDbmB);
-          r.sDbmB.textContent = ` · ${Math.round(rawDbmB)} dBm`;
-          r.sFillB.style.width = `${dbmToPct(rawDbmB).toFixed(1)}%`;
-          r.sPeakB.style.left = `${dbmToPct(peakDbmB).toFixed(1)}%`;
+          updateRxBlock(r.sBlockB, rxB, this._peakB);
+        } else {
+          r.sBlockB.ovf.hidden = true;
         }
       } else {
-        const tm = snap.txMeters || {};
-        const fwd = Number(tm.fwdWatts) || 0;
-        const swr = Number(tm.swr) >= 1.0 ? Number(tm.swr) : (Number(tm.peakSwr) >= 1.0 ? Number(tm.peakSwr) : (snap.atuMatchedSwr || 1.0));
-        const alc = Number(tm.alcBars) || 0;
-        const cmp = Number(tm.compDb) || 0;
-        const powerRange = snap.powerRange || snap.txPowerRange;
-        const powerWatts = Number(snap.powerWatts !== undefined ? snap.powerWatts : snap.txPowerWatts) || 0;
-        const qrp = powerRange === 'L' || (powerWatts > 0 && powerWatts <= 10);
-        const maxPwr = qrp ? 10 : 110;
-
         const txTagMode = (atuTuning || (txActive && isTest)) ? 'tune' : 'tx';
         r.txVfoLabel.textContent = split ? 'TX B' : 'TX A';
-        r.txVfoLabel.dataset.mode = txTagMode;
         r.txTag.dataset.mode = txTagMode;
         r.txTag.textContent = atuTuning ? 'ATU TUNE' : (txActive && isTest ? 'TX TEST' : 'ON AIR');
 
         const shownPwr = (isTest && txActive) ? 0 : fwd;
-        r.txBars.pwr.v.textContent = (isTest && txActive) ? '0.0 W' : `${fwd.toFixed(1)} W`;
+        r.txBars.pwr.v.textContent = (isTest && txActive)
+          ? '0.0W'
+          : (fwd >= 10 ? `${fwd.toFixed(0)}W` : `${fwd.toFixed(1)}W`);
         r.txBars.pwr.fl.style.width = `${clamp((shownPwr / maxPwr) * 100, 0, 100).toFixed(1)}%`;
-        r.txBars.pwr.fl.dataset.lvl = (isTest && txActive) ? 'warn' : 'ok';
+        r.txBars.pwr.fl.dataset.lvl = '';
 
-        r.txBars.swr.v.textContent = `${swr.toFixed(2)}:1`;
-        r.txBars.swr.fl.style.width = `${clamp(((swr - 1.0) / 2.5) * 100, 0, 100).toFixed(1)}%`;
-        r.txBars.swr.fl.dataset.lvl = swr > 2.5 ? 'crit' : (swr > 1.5 ? 'warn' : 'ok');
+        r.txBars.swr.v.textContent = `${txDisplaySwr.toFixed(2)}:1`;
+        r.txBars.swr.fl.style.width = `${clamp(((txDisplaySwr - 1.0) / 2.5) * 100, 0, 100).toFixed(1)}%`;
+        r.txBars.swr.fl.dataset.lvl = txDisplaySwr > 2.5 ? 'crit' : (txDisplaySwr > 1.5 ? 'warn' : 'ok');
 
-        r.txBars.alc.v.textContent = `${alc} / 7`;
+        r.txBars.alc.v.textContent = `${Math.round(alc)}/7`;
         r.txBars.alc.fl.style.width = `${clamp((alc / 7) * 100, 0, 100).toFixed(1)}%`;
-        r.txBars.alc.fl.dataset.lvl = alc >= 6 ? 'warn' : (alc >= 1 ? 'ok' : '');
+        r.txBars.alc.fl.dataset.lvl = alc > 5.5 ? 'hot' : '';
 
-        r.txBars.cmp.v.textContent = `${Math.round(cmp)} dB`;
+        r.txBars.cmp.v.textContent = `${Math.round(cmp)}dB`;
         r.txBars.cmp.fl.style.width = `${clamp((cmp / 30) * 100, 0, 100).toFixed(1)}%`;
-        r.txBars.cmp.fl.dataset.lvl = cmp > 18 ? 'warn' : (cmp > 0 ? 'ok' : '');
+        r.txBars.cmp.fl.dataset.lvl = '';
       }
 
-      // Key Metrics Footer
+      // 8-Tile Rig & Telemetry Metrics Grid
       const tel = snap.telemetry || {};
       const vs = tel.supplyVolts != null ? Number(tel.supplyVolts) : null;
+      const sag = tel.txVoltDrop != null ? Number(tel.txVoltDrop) : 0;
       const amps = tel.totalAmps != null ? Number(tel.totalAmps) : (tel.supplyAmps != null ? Number(tel.supplyAmps) : null);
+      const peakIs = tel.peakSupplyAmps != null ? Number(tel.peakSupplyAmps) : null;
+      const paAmps = tel.paAmps != null ? Number(tel.paAmps) : null;
       const paTemp = tel.paTempC != null ? Number(tel.paTempC) : null;
+      const lpaTemp = tel.lpaTempC != null ? Number(tel.lpaTempC) : null;
+      const cpuTemp = tel.cpuTempC != null ? Number(tel.cpuTempC) : null;
+      const dapTemp = tel.dapTempC != null ? Number(tel.dapTempC) : null;
+      const fpTemp = tel.fpTempC != null ? Number(tel.fpTempC) : null;
       const rtt = conn.rttMs != null ? Math.round(Number(conn.rttMs)) : null;
 
-      r.mVolts.textContent = vs != null ? `${vs.toFixed(1)}V` : '— V';
-      r.mVolts.dataset.lvl = vs != null ? (vs < 11.2 ? 'crit' : (vs < 11.8 ? 'warn' : 'ok')) : 'ok';
+      // ANT tile
+      const antLabel = K4.formatTxAntenna
+        ? K4.formatTxAntenna(snap).label
+        : `ANT ${snap.txAntenna || 1}`;
+      r.tiles.ant.v.textContent = antLabel;
+      r.tiles.ant.sub.textContent = atuTuning ? 'TUNE' : (snap.atuMode === 2 ? 'ATU' : (snap.atuMode === 1 ? 'BYP' : '—'));
+      r.tiles.ant.sub.dataset.tone = atuTuning ? 'warn' : (snap.atuMode === 2 ? 'ok' : '');
+      r.tiles.ant.tile.dataset.lvl = atuTuning ? 'warn' : 'ok';
 
-      r.mAmps.textContent = amps != null ? `${amps.toFixed(1)}A` : '— A';
-      r.mAmps.dataset.lvl = amps != null && amps > 21 ? 'warn' : 'ok';
+      // TX SET tile
+      r.tiles.pwr.v.textContent = snap.txInhibit ? 'INHIB' : (isTest ? 'TEST' : formatPowerVal(powerWatts, powerRange));
+      r.tiles.pwr.tile.dataset.lvl = snap.txInhibit ? 'crit' : (isTest ? 'warn' : 'ok');
+      r.tiles.pwr.sub.textContent = pkFwd > 0
+        ? `pk ${pkFwd >= 10 ? Math.round(pkFwd) : pkFwd.toFixed(1)}W`
+        : (qrp ? 'QRP' : 'QRO');
+      r.tiles.pwr.sub.dataset.tone = isTest ? 'warn' : '';
 
-      r.mTemp.textContent = paTemp != null ? `PA ${paTemp.toFixed(0)}°C` : 'PA —°C';
-      r.mTemp.dataset.lvl = paTemp != null ? (paTemp >= 75 ? 'crit' : (paTemp >= 60 ? 'warn' : 'ok')) : 'ok';
+      // SWR tile (in RX prefer avg SWR from last TX cycle; in TX show live SWR)
+      const lastCycle = snap.lastTxCycle || null;
+      const lastAvgSwr = lastCycle && Number.isFinite(lastCycle.avgSwr) && lastCycle.avgSwr >= 1.0 ? lastCycle.avgSwr : null;
+      let shownSwr = null;
+      let swrTag = '—';
+      let swrTone = '';
+      if (txOrTune && liveSwr) {
+        shownSwr = liveSwr;
+        swrTag = 'LIVE';
+        swrTone = 'accent';
+      } else if (lastAvgSwr != null) {
+        shownSwr = lastAvgSwr;
+        swrTag = 'AVG';
+        swrTone = lastAvgSwr <= 1.5 ? 'ok' : 'warn';
+      } else if (atuSwr != null) {
+        shownSwr = atuSwr;
+        swrTag = 'ATU';
+      } else if (pkSwr != null) {
+        shownSwr = pkSwr;
+        swrTag = 'PK';
+      } else if (liveSwr != null) {
+        shownSwr = liveSwr;
+        swrTag = 'LAST';
+      }
+      r.tiles.swr.v.textContent = shownSwr != null ? `${shownSwr.toFixed(2)}:1` : '—';
+      r.tiles.swr.sub.textContent = swrTag;
+      r.tiles.swr.sub.dataset.tone = swrTone;
+      r.tiles.swr.tile.dataset.lvl = shownSwr != null ? (shownSwr > 2.5 ? 'crit' : (shownSwr > 1.5 ? 'warn' : 'ok')) : 'ok';
 
-      r.mRtt.textContent = rtt != null ? `RTT ${rtt}ms` : 'RTT —';
+      // Last TX Cycle PWR / SWR Sparkline Card
+      const activeCycle =
+        snap.activeTxCycle && Array.isArray(snap.activeTxCycle.samples) && snap.activeTxCycle.samples.length > 0
+          ? snap.activeTxCycle
+          : null;
+      const sparkCycle = (txOrTune && activeCycle) ? activeCycle : (lastCycle || activeCycle);
+      if (txOrTune && activeCycle) {
+        r.sparkTitle.textContent = atuTuning ? 'LIVE ATU' : 'LIVE TX';
+      } else if (sparkCycle) {
+        const dur = sparkCycle.durationMs >= 100 ? ` · ${(sparkCycle.durationMs / 1000).toFixed(1)}s` : '';
+        r.sparkTitle.textContent = `${sparkCycle.isAtu ? 'LAST ATU' : 'LAST TX'}${dur}`;
+      } else {
+        r.sparkTitle.textContent = 'LAST TX';
+      }
+      if (sparkCycle) {
+        const spkPwr = sparkCycle.peakFwdWatts >= 10
+          ? `${Math.round(sparkCycle.peakFwdWatts)}W`
+          : `${(sparkCycle.peakFwdWatts || 0).toFixed(1)}W`;
+        r.sparkPwr.textContent = `PWR ${spkPwr}`;
+      } else {
+        r.sparkPwr.textContent = 'PWR —';
+      }
+      if (sparkCycle && sparkCycle.avgSwr != null && Number.isFinite(sparkCycle.avgSwr)) {
+        r.sparkSwr.textContent = `AVG SWR ${sparkCycle.avgSwr.toFixed(2)}:1`;
+        r.sparkSwr.dataset.lvl = sparkCycle.avgSwr > 2.5 ? 'crit' : (sparkCycle.avgSwr > 1.5 ? 'warn' : 'ok');
+      } else {
+        r.sparkSwr.textContent = 'AVG SWR —';
+        r.sparkSwr.dataset.lvl = 'muted';
+      }
+      this._drawSparkline(sparkCycle, txOrTune, qrp);
+
+      // LINK tile (RTT + codec/buffer)
+      const em = Number(aDiag.encodeMode !== undefined ? aDiag.encodeMode : (snap.encodeMode !== undefined ? snap.encodeMode : 1));
+      const codec = isDemo ? 'DEMO' : (em === 2 || em === 3 ? 'OPUS' : 'PCM');
+      const bufSuffix = (aDiag.running && Number.isFinite(aDiag.bufferMs)) ? ` ${Math.round(aDiag.bufferMs)}ms` : '';
+      r.tiles.rtt.v.textContent = rtt != null ? `${rtt}ms` : '—';
+      r.tiles.rtt.sub.textContent = `${codec}${bufSuffix}`;
+      r.tiles.rtt.sub.dataset.tone = '';
+      r.tiles.rtt.tile.dataset.lvl = rtt != null ? (rtt > 250 ? 'crit' : (rtt > 120 ? 'warn' : 'ok')) : 'ok';
+
+      // SUPPLY tile
+      r.tiles.volts.v.textContent = vs != null ? `${vs.toFixed(1)}V` : '—';
+      r.tiles.volts.sub.textContent = sag >= 0.05 ? `-${sag.toFixed(1)}V` : 'DC';
+      r.tiles.volts.sub.dataset.tone = sag >= 0.5 ? 'warn' : '';
+      r.tiles.volts.tile.dataset.lvl = vs != null ? (vs < 11.2 ? 'crit' : (vs < 11.8 ? 'warn' : 'ok')) : 'ok';
+
+      // CURRENT tile
+      r.tiles.amps.v.textContent = amps != null ? `${amps.toFixed(1)}A` : '—';
+      r.tiles.amps.sub.textContent = paAmps != null && paAmps >= 0.5
+        ? `PA ${paAmps.toFixed(1)}A`
+        : (peakIs != null && amps != null && peakIs > amps + 0.2 ? `pk ${peakIs.toFixed(1)}A` : 'TOT');
+      r.tiles.amps.sub.dataset.tone = '';
+      r.tiles.amps.tile.dataset.lvl = amps != null && amps > 21 ? 'warn' : 'ok';
+
+      // PA TEMP tile
+      r.tiles.pa.v.textContent = paTemp != null ? `${paTemp.toFixed(0)}°C` : '—';
+      r.tiles.pa.sub.textContent = lpaTemp != null ? `LPA ${lpaTemp.toFixed(0)}°` : '100W';
+      r.tiles.pa.sub.dataset.tone = '';
+      r.tiles.pa.tile.dataset.lvl = paTemp != null ? (paTemp >= 75 ? 'crit' : (paTemp >= 60 ? 'warn' : 'ok')) : 'ok';
+
+      // SYS TEMP tile
+      const sysTemp = cpuTemp != null ? cpuTemp : (dapTemp != null ? dapTemp : fpTemp);
+      const sysName = cpuTemp != null ? 'CPU' : (dapTemp != null ? 'DAP' : (fpTemp != null ? 'FP' : '—'));
+      r.tiles.sys.v.textContent = sysTemp != null ? `${sysTemp.toFixed(0)}°C` : '—';
+      r.tiles.sys.sub.textContent = (cpuTemp != null && fpTemp != null) ? `FP ${fpTemp.toFixed(0)}°` : sysName;
+      r.tiles.sys.sub.dataset.tone = '';
+      r.tiles.sys.tile.dataset.lvl = sysTemp != null ? (sysTemp >= 75 ? 'crit' : (sysTemp >= 60 ? 'warn' : 'ok')) : 'ok';
+    }
+
+    _drawSparkline(sparkCycle, txOrTune, qrp) {
+      const r = this._refs;
+      const canvas = r && r.sparkCanvas;
+      if (!canvas || typeof canvas.getContext !== 'function') return;
+
+      const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
+      const cssW = Math.max(120, Math.round((rect && rect.width) || 366));
+      const cssH = Math.max(28, Math.round((rect && rect.height) || 42));
+      const key = `${sparkCycle ? sparkCycle.version : 'empty'}|${cssW}x${cssH}|${qrp ? 1 : 0}`;
+      if (key === this._lastSparkKey) return;
+      this._lastSparkKey = key;
+
+      const dpr = Math.min(2, (this._win && Number(this._win.devicePixelRatio)) || 1);
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      if (typeof ctx.setTransform === 'function') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const padX = 2;
+      const padTop = 3;
+      const padBot = 3;
+      const plotW = Math.max(1, cssW - padX * 2);
+      const plotH = Math.max(1, cssH - padTop - padBot);
+
+      // Baseline
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padX, cssH - padBot + 0.5);
+      ctx.lineTo(cssW - padX, cssH - padBot + 0.5);
+      ctx.stroke();
+
+      const samples = sparkCycle && Array.isArray(sparkCycle.samples) ? sparkCycle.samples : [];
+      if (samples.length === 0) {
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.85)';
+        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('No TX cycle recorded yet', cssW / 2, cssH / 2);
+        return;
+      }
+
+      const n = samples.length;
+      const xFor = (i) => (n === 1 ? cssW / 2 : padX + (i / (n - 1)) * plotW);
+
+      // 1. Power trace (orange area + line)
+      const maxPwrScale = Math.max(qrp ? 10 : 20, (sparkCycle.peakFwdWatts || 0) * 1.15);
+      const yPwr = (w) => (cssH - padBot) - clamp((Number(w) || 0) / maxPwrScale, 0, 1) * plotH;
+
+      if (n === 1) {
+        const y0 = yPwr(samples[0].fwd);
+        const xMid = cssW / 2;
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
+        ctx.fillRect(xMid - 12, y0, 24, (cssH - padBot) - y0);
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(xMid - 12, y0);
+        ctx.lineTo(xMid + 12, y0);
+        ctx.stroke();
+        ctx.fillStyle = '#FB923C';
+        ctx.beginPath();
+        ctx.arc(xMid, y0, 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(xFor(0), cssH - padBot);
+        for (let i = 0; i < n; i++) {
+          ctx.lineTo(xFor(i), yPwr(samples[i].fwd));
+        }
+        ctx.lineTo(xFor(n - 1), cssH - padBot);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
+        ctx.fill();
+
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = xFor(i);
+          const y = yPwr(samples[i].fwd);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // 2. SWR trace (reference line + avg line + solid trace)
+      const maxSwrScale = Math.max(3.0, Math.ceil(Math.max(1.5, sparkCycle.peakSwr || 1.5) * 2) / 2);
+      const ySwr = (s) => (cssH - padBot) - clamp((s - 1.0) / (maxSwrScale - 1.0), 0, 1) * plotH;
+
+      // Faint dashed 2.0:1 reference line
+      const y2 = ySwr(2.0);
+      ctx.save();
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padX, y2);
+      ctx.lineTo(cssW - padX, y2);
+      ctx.stroke();
+
+      const avg = sparkCycle.avgSwr != null && Number.isFinite(sparkCycle.avgSwr) ? sparkCycle.avgSwr : null;
+      const swrColor = avg != null && avg > 2.5 ? '#F43F5E' : (avg != null && avg > 1.5 ? '#F59E0B' : '#22C55E');
+      const swrAvgColor = avg != null && avg > 2.5
+        ? 'rgba(244, 63, 94, 0.35)'
+        : (avg != null && avg > 1.5 ? 'rgba(245, 158, 11, 0.35)' : 'rgba(34, 197, 94, 0.35)');
+      if (avg != null) {
+        const yAvg = ySwr(avg);
+        ctx.strokeStyle = swrAvgColor;
+        ctx.beginPath();
+        ctx.moveTo(padX, yAvg);
+        ctx.lineTo(cssW - padX, yAvg);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      let validCount = 0;
+      let lastValidX = 0;
+      let lastValidY = 0;
+      ctx.strokeStyle = swrColor;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      let penDown = false;
+      for (let i = 0; i < n; i++) {
+        const s = samples[i].swr;
+        if (s != null && Number.isFinite(s) && s >= 1.0) {
+          const x = xFor(i);
+          const y = ySwr(s);
+          if (!penDown) {
+            ctx.moveTo(x, y);
+            penDown = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+          validCount++;
+          lastValidX = x;
+          lastValidY = y;
+        } else {
+          penDown = false;
+        }
+      }
+      if (validCount > 1) {
+        ctx.stroke();
+      } else if (validCount === 1) {
+        ctx.beginPath();
+        ctx.moveTo(Math.max(padX, lastValidX - 10), lastValidY);
+        ctx.lineTo(Math.min(cssW - padX, lastValidX + 10), lastValidY);
+        ctx.stroke();
+        ctx.fillStyle = swrColor;
+        ctx.beginPath();
+        ctx.arc(lastValidX, lastValidY, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
