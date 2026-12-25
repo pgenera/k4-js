@@ -288,6 +288,7 @@
       this._activeTxCycle = null;
       this._lastTxCycle = null;
       this._txCycleVersion = 0;
+      this._audioBufferMs = null;
       this._batchDepth = 0;
       this._batchKeys = new Set();
       this._decodedTextDirty = true;
@@ -510,6 +511,9 @@
     updateConnection(patch, changedKey) {
       if (!patch || typeof patch !== 'object') return;
       Object.assign(this._state.connection, patch);
+      if (Object.prototype.hasOwnProperty.call(patch, 'rttMs') && Number.isFinite(patch.rttMs)) {
+        this._recordSensorSample(200);
+      }
       if (changedKey) {
         this._emitChange(changedKey);
         return;
@@ -614,11 +618,35 @@
         c.peakSwr = validSwr;
       }
       const sampleSwr = validSwr !== null && ((hasFwd && fwdWatts > 0) || validSwr > 1.0) ? validSwr : null;
-      c.samples.push({ t: Math.max(0, now - c.startedAt), fwd: hasFwd ? fwdWatts : 0, swr: sampleSwr });
-      if (c.samples.length > 240) {
+      const t = Math.max(0, now - c.startedAt);
+      const last = c.samples.length > 0 ? c.samples[c.samples.length - 1] : null;
+      if (swr === null) {
+        if (last && t - last.t < 100) {
+          if (hasFwd) last.fwd = fwdWatts;
+        } else {
+          c.samples.push({ t, fwd: hasFwd ? fwdWatts : 0, swr: null });
+        }
+      } else {
+        if (last && t - last.t < 85) {
+          if (hasFwd) last.fwd = fwdWatts;
+          if (sampleSwr !== null) last.swr = sampleSwr;
+        } else {
+          c.samples.push({ t, fwd: hasFwd ? fwdWatts : 0, swr: sampleSwr });
+        }
+      }
+      if (c.samples.length > 300) {
         c.samples = c.samples.filter((_, idx) => idx % 2 === 0 || idx === c.samples.length - 1);
       }
       this._txCycleVersion++;
+    }
+
+    /**
+     * Record the latest AudioEngine jitter buffer level (ms) for link history graphs.
+     * @param {number|null} ms
+     */
+    setAudioBufferMs(ms) {
+      const n = Number(ms);
+      this._audioBufferMs = ms !== null && ms !== undefined && Number.isFinite(n) && n >= 0 ? n : null;
     }
 
     _computeTotalAmps(t) {
@@ -643,6 +671,9 @@
         lt: Number.isFinite(t.lpaTempC) ? t.lpaTempC : null,
         tf: Number.isFinite(t.fpTempC) ? t.fpTempC : null,
         sys: Number.isFinite(t.cpuTempC) ? t.cpuTempC : null,
+        dap: Number.isFinite(t.dapTempC) ? t.dapTempC : null,
+        rtt: this._state.connection && Number.isFinite(this._state.connection.rttMs) ? Number(this._state.connection.rttMs) : null,
+        buf: Number.isFinite(this._audioBufferMs) ? this._audioBufferMs : null,
         fwd: txOrTune && Number.isFinite(m.fwdWatts) ? m.fwdWatts : 0,
         swr: txOrTune && Number.isFinite(m.swr) && m.swr > 0 ? m.swr : 0,
       };
@@ -658,6 +689,9 @@
         sample.lt !== null ||
         sample.tf !== null ||
         sample.sys !== null ||
+        sample.dap !== null ||
+        sample.rtt !== null ||
+        sample.buf !== null ||
         sample.fwd > 0 ||
         sample.swr > 0;
       if (!hasAny) return false;

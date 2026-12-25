@@ -858,6 +858,18 @@
                   this._triggerAtuTune();
                 }
               },
+              getSensorHistory: (metricKey, windowSec) =>
+                this.state && typeof this.state.getSensorHistory === 'function'
+                  ? this.state.getSensorHistory(metricKey, windowSec)
+                  : null,
+              onCycleAntenna: () => {
+                if (typeof this.client.cycleTxAntenna === 'function') {
+                  this.client.cycleTxAntenna();
+                } else {
+                  const cur = Number(this._getSnapshot().txAntenna) || 1;
+                  this.client.setTxAntenna((cur % 3) + 1);
+                }
+              },
               onStepVfo: (rx, dir, fine) => {
                 const snap = this._getSnapshot();
                 const cur = rx === 'B' ? snap.rxB.freqHz : snap.rxA.freqHz;
@@ -1332,20 +1344,31 @@
       setInterval(() => {
         const snap = this._getSnapshot();
         const now = Date.now();
+        const aDiag = this.audio && this.audio.getDiagnostics ? this.audio.getDiagnostics() : { started: false, muted: true };
+        const isPopoutOpen = Boolean(this.popout && this.popout.isOpen());
+        let tickedSensor = false;
         if (
           snap.connection &&
           snap.connection.status === 'connected' &&
           now - this._lastSensorTickMs >= 950
         ) {
           this._lastSensorTickMs = now;
+          tickedSensor = true;
+          if (this.state && typeof this.state.setAudioBufferMs === 'function') {
+            this.state.setAudioBufferMs(
+              aDiag.running && Number.isFinite(aDiag.bufferMs) ? aDiag.bufferMs : null
+            );
+          }
           if (this.state && typeof this.state.recordSensorTick === 'function') {
             this.state.recordSensorTick();
           }
         }
+        if (isPopoutOpen && (tickedSensor || snap.txActive || snap.atuTuning)) {
+          this.popout.update(this._getSnapshot(), aDiag);
+        }
         if (typeof document !== 'undefined' && document.hidden) {
           return;
         }
-        const aDiag = this.audio && this.audio.getDiagnostics ? this.audio.getDiagnostics() : { started: false, muted: true };
         if (snap.connection && snap.connection.status === 'connected') {
           this._updateConnLatency(snap, aDiag);
         }

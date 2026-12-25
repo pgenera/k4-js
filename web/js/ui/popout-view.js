@@ -6,6 +6,13 @@
   const PEAK_HOLD_MS = 350;
   const PEAK_DECAY_DB_PER_SEC = 18;
   const S_TICK_LABELS = ['S1', '5', '9', '+40'];
+  const POPOUT_SENSOR_META = {
+    rtt: { label: 'LINK RTT', unit: 'ms', decimals: 0, color: '#38BDF8', minFloor: 0, warnMax: 120, critMax: 250, secKey: 'buf', secLabel: 'buf', secColor: '#A78BFA' },
+    vs: { label: 'SUPPLY', unit: 'V', decimals: 1, color: '#38BDF8', warnMin: 11.8, critMin: 11.2 },
+    is: { label: 'CURRENT', unit: 'A', decimals: 1, color: '#FB923C', minFloor: 0, warnMax: 21 },
+    pt: { label: 'PA TEMP', unit: '°C', decimals: 1, color: '#F59E0B', warnMax: 60, critMax: 75, secKey: 'lt', secLabel: 'LPA', secColor: '#38BDF8' },
+    sys: { label: 'SYS TEMP', unit: '°C', decimals: 1, color: '#22C55E', warnMax: 60, critMax: 75 },
+  };
 
   const MODE_LABELS = {
     1: 'LSB',
@@ -146,16 +153,16 @@
     .pip-root {
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 4px;
       height: 100%;
-      padding: 6px 8px;
+      padding: 5px 7px;
     }
     .pip-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      min-height: 22px;
+      min-height: 20px;
       flex: 0 0 auto;
     }
     .pip-status {
@@ -229,7 +236,7 @@
       font-family: var(--mono);
       font-size: 10px;
       font-weight: 700;
-      padding: 3px 8px;
+      padding: 2px 7px;
       border-radius: 5px;
       cursor: pointer;
       line-height: 1.2;
@@ -257,10 +264,10 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 7px;
-      padding: 5px 8px;
+      padding: 4px 7px;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
     }
     .pip-vfo-a-row {
       display: flex;
@@ -271,11 +278,11 @@
     .pip-vfo-a {
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 23px;
+      font-size: 20px;
       font-weight: 700;
       letter-spacing: -0.02em;
       color: var(--cyan);
-      line-height: 1.08;
+      line-height: 1.05;
       cursor: ns-resize;
     }
     .pip-vfo-meta {
@@ -305,7 +312,7 @@
       gap: 6px;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 10.5px;
+      font-size: 10px;
       color: var(--muted);
     }
     .pip-vfo-b-left {
@@ -346,7 +353,7 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 7px;
-      padding: 5px 8px;
+      padding: 4px 7px;
       display: flex;
       flex-direction: column;
       gap: 0;
@@ -370,7 +377,7 @@
     .pip-s-block {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
       min-width: 0;
     }
     .pip-s-block[hidden] { display: none; }
@@ -438,7 +445,7 @@
     .pip-smeter-track {
       position: relative;
       width: 100%;
-      height: 7px;
+      height: 6px;
       border-radius: 3px;
       background: rgba(148, 163, 184, 0.14);
       overflow: hidden;
@@ -502,7 +509,7 @@
     .pip-tx-section {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
     }
     .pip-tx-section[hidden] { display: none; }
     .pip-tx-card-head {
@@ -529,12 +536,12 @@
     .pip-tx-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 4px 10px;
+      gap: 3px 10px;
     }
     .pip-tx-row {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
     }
     .pip-tx-head {
       display: flex;
@@ -548,7 +555,7 @@
     .pip-tx-v { color: var(--text); font-weight: 700; }
     .pip-tx-track {
       position: relative;
-      height: 5px;
+      height: 4px;
       border-radius: 2px;
       background: rgba(255, 255, 255, 0.08);
       overflow: hidden;
@@ -582,35 +589,59 @@
     .pip-tx-fill--alc[data-lvl="hot"] { background: #F43F5E; }
     .pip-tx-fill--cmp { background: #F59E0B; }
 
-    /* Last TX Cycle Sparkline Card */
+    /* Last TX Cycle Sparkline / Rolling Sensor Graph Card */
     .pip-spark-card {
       flex: 1;
-      min-height: 54px;
+      min-height: 46px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 7px;
-      padding: 4px 7px;
+      padding: 2px 6px 3px;
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 2px;
       min-width: 0;
     }
     .pip-spark-head {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       justify-content: space-between;
       gap: 6px;
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 9.5px;
+      font-size: 9px;
       line-height: 1.1;
+      min-height: 12px;
       flex: 0 0 auto;
       white-space: nowrap;
+    }
+    .pip-spark-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
     }
     .pip-spark-title {
       color: var(--muted);
       font-weight: 700;
       letter-spacing: 0.04em;
+    }
+    .pip-spark-back {
+      appearance: none;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--cyan);
+      font-family: var(--mono);
+      font-size: 8px;
+      font-weight: 700;
+      padding: 0 3px;
+      border-radius: 3px;
+      cursor: pointer;
+      line-height: 1.1;
+    }
+    .pip-spark-back:hover {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.65);
     }
     .pip-spark-legend {
       display: flex;
@@ -625,34 +656,53 @@
     .pip-spark-canvas-wrap {
       position: relative;
       flex: 1;
-      min-height: 28px;
+      min-height: 26px;
       width: 100%;
     }
     .pip-spark-canvas {
       display: block;
       width: 100%;
       height: 100%;
+      cursor: crosshair;
     }
 
-    /* Dense 4x2 Metrics Grid */
+    /* Dense 4x2 Interactive Metrics Grid */
     .pip-metrics-grid {
       flex: 0 0 auto;
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       grid-template-rows: repeat(2, minmax(0, 1fr));
-      gap: 4px;
+      gap: 3px;
     }
     .pip-tile {
+      appearance: none;
+      text-align: left;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 3px 6px;
-      min-height: 34px;
+      padding: 2px 5px;
+      min-height: 25px;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 2px;
+      gap: 0;
       min-width: 0;
+      transition: border-color 110ms ease, background-color 110ms ease;
+    }
+    .pip-tile:hover:not(:disabled) {
+      border-color: rgba(56, 189, 248, 0.5);
+      background: var(--surface-2);
+    }
+    .pip-tile:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+    .pip-tile[data-selected="true"] {
+      border-color: rgba(56, 189, 248, 0.78);
+      background: rgba(56, 189, 248, 0.1);
     }
     .pip-tile[data-lvl="warn"] { border-color: rgba(245, 158, 11, 0.45); }
     .pip-tile[data-lvl="crit"] { border-color: rgba(244, 63, 94, 0.55); }
@@ -662,7 +712,7 @@
       justify-content: space-between;
       gap: 3px;
       font-family: var(--mono);
-      font-size: 8.5px;
+      font-size: 8px;
       line-height: 1.1;
       white-space: nowrap;
     }
@@ -683,10 +733,10 @@
     .pip-tile-v {
       font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 700;
       color: var(--text);
-      line-height: 1.15;
+      line-height: 1.1;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -708,6 +758,8 @@
       this._onPttStart = typeof opts.onPttStart === 'function' ? opts.onPttStart : null;
       this._onPttEnd = typeof opts.onPttEnd === 'function' ? opts.onPttEnd : null;
       this._onAtuTune = typeof opts.onAtuTune === 'function' ? opts.onAtuTune : null;
+      this._onCycleAntenna = typeof opts.onCycleAntenna === 'function' ? opts.onCycleAntenna : null;
+      this._getSensorHistory = typeof opts.getSensorHistory === 'function' ? opts.getSensorHistory : null;
       this._onStepVfo = typeof opts.onStepVfo === 'function' ? opts.onStepVfo : null;
       this._onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : null;
 
@@ -722,6 +774,10 @@
       this._lastAudioDiag = null;
       this._lastChipKey = '';
       this._lastSparkKey = '';
+      this._selectedGraph = 'tx';
+      this._graphHover = null;
+      this._graphHoverReadout = null;
+      this._lastLiveSparkAt = 0;
     }
 
     static isDocumentPipSupported() {
@@ -754,11 +810,11 @@
       let win = null;
       if (PopoutView.isDocumentPipSupported()) {
         win = await globalThis.documentPictureInPicture.requestWindow({
-          width: 400,
-          height: 312,
+          width: 404,
+          height: 252,
         });
       } else if (typeof globalThis.open === 'function') {
-        win = globalThis.open('', 'k4-mini-rig', 'popup=yes,width=400,height=312');
+        win = globalThis.open('', 'k4-mini-rig', 'popup=yes,width=404,height=252');
       }
       if (!win) {
         return false;
@@ -794,6 +850,9 @@
       this._pendingRender = false;
       this._lastChipKey = '';
       this._lastSparkKey = '';
+      this._graphHover = null;
+      this._graphHoverReadout = null;
+      this._lastLiveSparkAt = 0;
       const wasOpen = Boolean(this._win);
       this._win = null;
       this._refs = null;
@@ -997,38 +1056,88 @@
 
       meterCard.append(sSection, txSection);
 
-      // 4. Dense 8-Tile Metrics Grid
+      // 4. Dense 8-Tile Interactive Metrics Grid
       const metricsGrid = el('div', 'pip-metrics-grid');
       metricsGrid.dataset.testid = 'pip-metrics-grid';
-      const makeTile = (key, label) => {
-        const tile = el('div', 'pip-tile');
+      const makeTile = (key, label, opts = {}) => {
+        const tile = doc.createElement('button');
+        tile.type = 'button';
+        tile.className = 'pip-tile';
         tile.dataset.testid = `pip-tile-${key}`;
+        if (opts.title) tile.title = opts.title;
         const top = el('div', 'pip-tile-top');
         const k = el('span', 'pip-tile-k', label);
         const sub = el('span', 'pip-tile-sub', '');
         top.append(k, sub);
         const v = el('div', 'pip-tile-v', '—');
         tile.append(top, v);
+        if (typeof opts.onClick === 'function') {
+          tile.addEventListener('click', () => {
+            if (!tile.disabled) opts.onClick();
+          });
+        }
         metricsGrid.appendChild(tile);
         return { tile, sub, v };
       };
+      const selectGraph = (graphKey, toggleBackToTx = true) => {
+        this._selectedGraph = (toggleBackToTx && this._selectedGraph === graphKey) ? 'tx' : graphKey;
+        this._graphHover = null;
+        this._graphHoverReadout = null;
+        this._lastSparkKey = '';
+        this._renderNow();
+      };
       const tiles = {
-        ant: makeTile('ant', 'ANT'),
-        pwr: makeTile('pwr', 'TX SET'),
-        swr: makeTile('swr', 'SWR'),
-        rtt: makeTile('rtt', 'LINK'),
-        volts: makeTile('volts', 'SUPPLY'),
-        amps: makeTile('amps', 'CURRENT'),
-        pa: makeTile('pa', 'PA TEMP'),
-        sys: makeTile('sys', 'SYS TEMP'),
+        ant: makeTile('ant', 'ANT', {
+          title: 'Click to cycle TX antenna (ANT 1 → 2 → 3)',
+          onClick: () => {
+            if (this._onCycleAntenna) this._onCycleAntenna();
+          },
+        }),
+        pwr: makeTile('pwr', 'TX SET', {
+          title: 'Click to view TX Power & SWR graph',
+          onClick: () => selectGraph('tx', false),
+        }),
+        swr: makeTile('swr', 'SWR', {
+          title: 'Click to view TX Power & SWR graph',
+          onClick: () => selectGraph('tx', false),
+        }),
+        rtt: makeTile('rtt', 'LINK', {
+          title: 'Click to view 3-min Network RTT & Audio Buffer graph',
+          onClick: () => selectGraph('rtt', true),
+        }),
+        volts: makeTile('volts', 'SUPPLY', {
+          title: 'Click to view 3-min Supply Voltage graph',
+          onClick: () => selectGraph('vs', true),
+        }),
+        amps: makeTile('amps', 'CURRENT', {
+          title: 'Click to view 3-min Supply Current graph',
+          onClick: () => selectGraph('is', true),
+        }),
+        pa: makeTile('pa', 'PA TEMP', {
+          title: 'Click to view 3-min PA / LPA Temp graph',
+          onClick: () => selectGraph('pt', true),
+        }),
+        sys: makeTile('sys', 'SYS TEMP', {
+          title: 'Click to view 3-min System Temp graph',
+          onClick: () => selectGraph('sys', true),
+        }),
       };
 
-      // 4. Last TX Cycle PWR / SWR Sparkline Card
+      // 4. Interactive Sparkline / Rolling Sensor Graph Card
       const sparkCard = el('div', 'pip-spark-card');
       sparkCard.dataset.testid = 'pip-tx-spark-card';
       const sparkHead = el('div', 'pip-spark-head');
+      const sparkLeft = el('div', 'pip-spark-left');
       const sparkTitle = el('span', 'pip-spark-title', 'LAST TX');
       sparkTitle.dataset.testid = 'pip-spark-title';
+      const sparkBackBtn = el('button', 'pip-spark-back', 'TX');
+      sparkBackBtn.type = 'button';
+      sparkBackBtn.dataset.testid = 'pip-spark-back';
+      sparkBackBtn.title = 'Return to TX Power / SWR graph';
+      sparkBackBtn.hidden = true;
+      sparkBackBtn.addEventListener('click', () => selectGraph('tx', false));
+      sparkLeft.append(sparkTitle, sparkBackBtn);
+
       const sparkLegend = el('div', 'pip-spark-legend');
       const sparkPwr = el('span', 'pip-spark-pwr', 'PWR —');
       sparkPwr.dataset.testid = 'pip-spark-pwr';
@@ -1036,11 +1145,34 @@
       sparkSwr.dataset.testid = 'pip-spark-swr';
       sparkSwr.dataset.lvl = 'muted';
       sparkLegend.append(sparkPwr, sparkSwr);
-      sparkHead.append(sparkTitle, sparkLegend);
+      sparkHead.append(sparkLeft, sparkLegend);
+
       const sparkCanvasWrap = el('div', 'pip-spark-canvas-wrap');
       const sparkCanvas = doc.createElement('canvas');
       sparkCanvas.className = 'pip-spark-canvas';
       sparkCanvas.dataset.testid = 'pip-tx-sparkline';
+      const updateHoverFromEvent = (e) => {
+        const rect = typeof sparkCanvas.getBoundingClientRect === 'function'
+          ? sparkCanvas.getBoundingClientRect()
+          : { left: 0, top: 0, width: 0, height: 0 };
+        const x = rect.width > 0 && Number.isFinite(e.clientX)
+          ? (e.clientX - rect.left)
+          : (Number.isFinite(e.offsetX) ? e.offsetX : 0);
+        const y = rect.height > 0 && Number.isFinite(e.clientY)
+          ? (e.clientY - rect.top)
+          : (Number.isFinite(e.offsetY) ? e.offsetY : 0);
+        this._graphHover = { x, y };
+        this._lastSparkKey = '';
+        this._renderNow();
+      };
+      sparkCanvas.addEventListener('pointermove', updateHoverFromEvent);
+      sparkCanvas.addEventListener('pointerdown', updateHoverFromEvent);
+      sparkCanvas.addEventListener('pointerleave', () => {
+        this._graphHover = null;
+        this._graphHoverReadout = null;
+        this._lastSparkKey = '';
+        this._renderNow();
+      });
       sparkCanvasWrap.appendChild(sparkCanvas);
       sparkCard.append(sparkHead, sparkCanvasWrap);
 
@@ -1053,7 +1185,7 @@
         meterCard,
         sSection, sBlocks, sBlockA, sBlockB,
         txSection, txVfoLabel, txTag,
-        sparkTitle, sparkPwr, sparkSwr, sparkCanvas,
+        sparkTitle, sparkBackBtn, sparkPwr, sparkSwr, sparkCanvas,
         dot, host, statePill, utcEl, muteBtn, atuBtn, pttBtn,
         vfoAFreq, modeBadge, bwBadge, splitBadge, ritBadge, xitBadge,
         vfoBRow, vfoBFreq, vfoBMeta, rxChips,
@@ -1266,7 +1398,7 @@
       const fpTemp = tel.fpTempC != null ? Number(tel.fpTempC) : null;
       const rtt = conn.rttMs != null ? Math.round(Number(conn.rttMs)) : null;
 
-      // ANT tile
+      // ANT tile (clickable in RX to cycle TX antennas; locked during TX/ATU)
       const antLabel = K4.formatTxAntenna
         ? K4.formatTxAntenna(snap).label
         : `ANT ${snap.txAntenna || 1}`;
@@ -1274,6 +1406,11 @@
       r.tiles.ant.sub.textContent = atuTuning ? 'TUNE' : (snap.atuMode === 2 ? 'ATU' : (snap.atuMode === 1 ? 'BYP' : '—'));
       r.tiles.ant.sub.dataset.tone = atuTuning ? 'warn' : (snap.atuMode === 2 ? 'ok' : '');
       r.tiles.ant.tile.dataset.lvl = atuTuning ? 'warn' : 'ok';
+      const canCycleAnt = connected && !txOrTune && Boolean(this._onCycleAntenna);
+      r.tiles.ant.tile.disabled = !canCycleAnt;
+      r.tiles.ant.tile.title = txOrTune
+        ? 'Antenna switching disabled during TX'
+        : 'Click to cycle TX antenna (ANT 1 → 2 → 3)';
 
       // TX SET tile
       r.tiles.pwr.v.textContent = snap.txInhibit ? 'INHIB' : (isTest ? 'TEST' : formatPowerVal(powerWatts, powerRange));
@@ -1312,37 +1449,6 @@
       r.tiles.swr.sub.dataset.tone = swrTone;
       r.tiles.swr.tile.dataset.lvl = shownSwr != null ? (shownSwr > 2.5 ? 'crit' : (shownSwr > 1.5 ? 'warn' : 'ok')) : 'ok';
 
-      // Last TX Cycle PWR / SWR Sparkline Card
-      const activeCycle =
-        snap.activeTxCycle && Array.isArray(snap.activeTxCycle.samples) && snap.activeTxCycle.samples.length > 0
-          ? snap.activeTxCycle
-          : null;
-      const sparkCycle = (txOrTune && activeCycle) ? activeCycle : (lastCycle || activeCycle);
-      if (txOrTune && activeCycle) {
-        r.sparkTitle.textContent = atuTuning ? 'LIVE ATU' : 'LIVE TX';
-      } else if (sparkCycle) {
-        const dur = sparkCycle.durationMs >= 100 ? ` · ${(sparkCycle.durationMs / 1000).toFixed(1)}s` : '';
-        r.sparkTitle.textContent = `${sparkCycle.isAtu ? 'LAST ATU' : 'LAST TX'}${dur}`;
-      } else {
-        r.sparkTitle.textContent = 'LAST TX';
-      }
-      if (sparkCycle) {
-        const spkPwr = sparkCycle.peakFwdWatts >= 10
-          ? `${Math.round(sparkCycle.peakFwdWatts)}W`
-          : `${(sparkCycle.peakFwdWatts || 0).toFixed(1)}W`;
-        r.sparkPwr.textContent = `PWR ${spkPwr}`;
-      } else {
-        r.sparkPwr.textContent = 'PWR —';
-      }
-      if (sparkCycle && sparkCycle.avgSwr != null && Number.isFinite(sparkCycle.avgSwr)) {
-        r.sparkSwr.textContent = `AVG SWR ${sparkCycle.avgSwr.toFixed(2)}:1`;
-        r.sparkSwr.dataset.lvl = sparkCycle.avgSwr > 2.5 ? 'crit' : (sparkCycle.avgSwr > 1.5 ? 'warn' : 'ok');
-      } else {
-        r.sparkSwr.textContent = 'AVG SWR —';
-        r.sparkSwr.dataset.lvl = 'muted';
-      }
-      this._drawSparkline(sparkCycle, txOrTune, qrp);
-
       // LINK tile (RTT + codec/buffer)
       const em = Number(aDiag.encodeMode !== undefined ? aDiag.encodeMode : (snap.encodeMode !== undefined ? snap.encodeMode : 1));
       const codec = isDemo ? 'DEMO' : (em === 2 || em === 3 ? 'OPUS' : 'PCM');
@@ -1379,17 +1485,128 @@
       r.tiles.sys.sub.textContent = (cpuTemp != null && fpTemp != null) ? `FP ${fpTemp.toFixed(0)}°` : sysName;
       r.tiles.sys.sub.dataset.tone = '';
       r.tiles.sys.tile.dataset.lvl = sysTemp != null ? (sysTemp >= 75 ? 'crit' : (sysTemp >= 60 ? 'warn' : 'ok')) : 'ok';
+
+      // Highlight selected graph tile(s)
+      const g = this._selectedGraph || 'tx';
+      r.tiles.pwr.tile.dataset.selected = g === 'tx' ? 'true' : 'false';
+      r.tiles.swr.tile.dataset.selected = g === 'tx' ? 'true' : 'false';
+      r.tiles.rtt.tile.dataset.selected = g === 'rtt' ? 'true' : 'false';
+      r.tiles.volts.tile.dataset.selected = g === 'vs' ? 'true' : 'false';
+      r.tiles.amps.tile.dataset.selected = g === 'is' ? 'true' : 'false';
+      r.tiles.pa.tile.dataset.selected = g === 'pt' ? 'true' : 'false';
+      r.tiles.sys.tile.dataset.selected = g === 'sys' ? 'true' : 'false';
+      r.sparkBackBtn.hidden = g === 'tx';
+
+      // Graph Card Dispatch
+      if (g === 'tx') {
+        const activeCycle =
+          snap.activeTxCycle && Array.isArray(snap.activeTxCycle.samples) && snap.activeTxCycle.samples.length > 0
+            ? snap.activeTxCycle
+            : null;
+        const isLive = Boolean(txOrTune && activeCycle);
+        const sparkCycle = isLive ? activeCycle : (lastCycle || activeCycle);
+        if (isLive) {
+          r.sparkTitle.textContent = atuTuning ? 'LIVE ATU' : 'LIVE TX';
+        } else if (sparkCycle) {
+          const dur = sparkCycle.durationMs >= 100 ? ` · ${(sparkCycle.durationMs / 1000).toFixed(1)}s` : '';
+          r.sparkTitle.textContent = `${sparkCycle.isAtu ? 'LAST ATU' : 'LAST TX'}${dur}`;
+        } else {
+          r.sparkTitle.textContent = 'LAST TX';
+        }
+        if (sparkCycle) {
+          const spkPwr = sparkCycle.peakFwdWatts >= 10
+            ? `${Math.round(sparkCycle.peakFwdWatts)}W`
+            : `${(sparkCycle.peakFwdWatts || 0).toFixed(1)}W`;
+          r.sparkPwr.textContent = `PWR ${spkPwr}`;
+          r.sparkPwr.style.color = '#FB923C';
+        } else {
+          r.sparkPwr.textContent = 'PWR —';
+          r.sparkPwr.style.color = '';
+        }
+        if (sparkCycle && sparkCycle.avgSwr != null && Number.isFinite(sparkCycle.avgSwr)) {
+          r.sparkSwr.textContent = `AVG SWR ${sparkCycle.avgSwr.toFixed(2)}:1`;
+          r.sparkSwr.dataset.lvl = sparkCycle.avgSwr > 2.5 ? 'crit' : (sparkCycle.avgSwr > 1.5 ? 'warn' : 'ok');
+        } else {
+          r.sparkSwr.textContent = 'AVG SWR —';
+          r.sparkSwr.dataset.lvl = 'muted';
+        }
+        const nowMs = Date.now();
+        if (!this._graphHover && isLive && (nowMs - this._lastLiveSparkAt < 100)) {
+          return;
+        }
+        if (isLive) this._lastLiveSparkAt = nowMs;
+        this._drawTxSparkline(sparkCycle, isLive, qrp);
+      } else {
+        this._drawSensorSparkline(g, aDiag);
+      }
     }
 
-    _drawSparkline(sparkCycle, txOrTune, qrp) {
+    _drawHoverPill(ctx, cssW, padX, padT, plotH, lineX, dotY, readoutText) {
+      ctx.save();
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = 'rgba(241, 245, 249, 0.42)';
+      ctx.lineWidth = 1;
+      const crispX = Math.round(lineX) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(crispX, padT);
+      ctx.lineTo(crispX, padT + plotH);
+      ctx.stroke();
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+
+      ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      const tw = ctx.measureText ? ctx.measureText(readoutText).width : readoutText.length * 5.8;
+      const boxW = Math.ceil(tw) + 12;
+      const boxH = 16;
+      let bx = lineX + 6;
+      if (bx + boxW > cssW - padX - 1) bx = lineX - boxW - 6;
+      bx = clamp(bx, padX + 1, Math.max(padX + 1, cssW - padX - boxW - 1));
+      let by = dotY - boxH - 5;
+      if (by < padT) by = dotY + 6;
+      by = clamp(by, padT, Math.max(padT, padT + plotH - boxH));
+
+      const rad = 4;
+      ctx.beginPath();
+      ctx.moveTo(bx + rad, by);
+      ctx.lineTo(bx + boxW - rad, by);
+      ctx.quadraticCurveTo(bx + boxW, by, bx + boxW, by + rad);
+      ctx.lineTo(bx + boxW, by + boxH - rad);
+      ctx.quadraticCurveTo(bx + boxW, by + boxH, bx + boxW - rad, by + boxH);
+      ctx.lineTo(bx + rad, by + boxH);
+      ctx.quadraticCurveTo(bx, by + boxH, bx, by + boxH - rad);
+      ctx.lineTo(bx, by + rad);
+      ctx.quadraticCurveTo(bx, by, bx + rad, by);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(10, 14, 22, 0.94)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = '#F1F5F9';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(readoutText, bx + 6, by + boxH / 2 + 0.5);
+      ctx.restore();
+    }
+
+    _drawTxSparkline(sparkCycle, isLive, qrp) {
       const r = this._refs;
       const canvas = r && r.sparkCanvas;
       if (!canvas || typeof canvas.getContext !== 'function') return;
 
       const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
-      const cssW = Math.max(120, Math.round((rect && rect.width) || 366));
-      const cssH = Math.max(28, Math.round((rect && rect.height) || 42));
-      const key = `${sparkCycle ? sparkCycle.version : 'empty'}|${cssW}x${cssH}|${qrp ? 1 : 0}`;
+      const cssW = Math.max(120, Math.round((rect && rect.width) || 376));
+      const cssH = Math.max(26, Math.round((rect && rect.height) || 36));
+      const samples = sparkCycle && Array.isArray(sparkCycle.samples) ? sparkCycle.samples : [];
+      const lastT = samples.length > 0 ? samples[samples.length - 1].t : 0;
+      const elapsedMs = sparkCycle
+        ? (isLive ? Math.max(100, Date.now() - sparkCycle.startedAt, lastT) : Math.max(500, sparkCycle.durationMs || lastT))
+        : 0;
+      const spanMs = isLive ? Math.max(10000, elapsedMs) : Math.max(500, elapsedMs);
+      const bucket = isLive ? Math.floor(elapsedMs / 100) : 0;
+      const hv = this._graphHover;
+      const hvKey = hv ? `${Math.round(hv.x)},${Math.round(hv.y)}` : '-';
+      const key = `tx|${sparkCycle ? sparkCycle.version : 'empty'}|${bucket}|${cssW}x${cssH}|${qrp ? 1 : 0}|${hvKey}`;
       if (key === this._lastSparkKey) return;
       this._lastSparkKey = key;
 
@@ -1418,52 +1635,46 @@
       ctx.lineTo(cssW - padX, cssH - padBot + 0.5);
       ctx.stroke();
 
-      const samples = sparkCycle && Array.isArray(sparkCycle.samples) ? sparkCycle.samples : [];
       if (samples.length === 0) {
+        this._graphHoverReadout = null;
         ctx.fillStyle = 'rgba(100, 116, 139, 0.85)';
-        ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('No TX cycle recorded yet', cssW / 2, cssH / 2);
+        ctx.fillText('No TX cycle recorded yet — click tiles to graph', cssW / 2, cssH / 2);
         return;
       }
 
       const n = samples.length;
-      const xFor = (i) => (n === 1 ? cssW / 2 : padX + (i / (n - 1)) * plotW);
+      const xForT = (tMs) => padX + clamp((Number(tMs) || 0) / spanMs, 0, 1) * plotW;
 
-      // 1. Power trace (orange area + line)
+      // 1. Power trace (orange area + line) on time-based X-axis
       const maxPwrScale = Math.max(qrp ? 10 : 20, (sparkCycle.peakFwdWatts || 0) * 1.15);
       const yPwr = (w) => (cssH - padBot) - clamp((Number(w) || 0) / maxPwrScale, 0, 1) * plotH;
 
       if (n === 1) {
         const y0 = yPwr(samples[0].fwd);
-        const xMid = cssW / 2;
+        const x0 = xForT(samples[0].t);
         ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
-        ctx.fillRect(xMid - 12, y0, 24, (cssH - padBot) - y0);
-        ctx.strokeStyle = '#FB923C';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(xMid - 12, y0);
-        ctx.lineTo(xMid + 12, y0);
-        ctx.stroke();
+        ctx.fillRect(Math.max(padX, x0 - 4), y0, 8, (cssH - padBot) - y0);
         ctx.fillStyle = '#FB923C';
         ctx.beginPath();
-        ctx.arc(xMid, y0, 2, 0, Math.PI * 2);
+        ctx.arc(x0, y0, 2, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.beginPath();
-        ctx.moveTo(xFor(0), cssH - padBot);
+        ctx.moveTo(xForT(samples[0].t), cssH - padBot);
         for (let i = 0; i < n; i++) {
-          ctx.lineTo(xFor(i), yPwr(samples[i].fwd));
+          ctx.lineTo(xForT(samples[i].t), yPwr(samples[i].fwd));
         }
-        ctx.lineTo(xFor(n - 1), cssH - padBot);
+        ctx.lineTo(xForT(samples[n - 1].t), cssH - padBot);
         ctx.closePath();
         ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
         ctx.fill();
 
         ctx.beginPath();
         for (let i = 0; i < n; i++) {
-          const x = xFor(i);
+          const x = xForT(samples[i].t);
           const y = yPwr(samples[i].fwd);
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
@@ -1473,11 +1684,10 @@
         ctx.stroke();
       }
 
-      // 2. SWR trace (reference line + avg line + solid trace)
+      // 2. SWR trace (2.0:1 ref + avg line + solid trace)
       const maxSwrScale = Math.max(3.0, Math.ceil(Math.max(1.5, sparkCycle.peakSwr || 1.5) * 2) / 2);
       const ySwr = (s) => (cssH - padBot) - clamp((s - 1.0) / (maxSwrScale - 1.0), 0, 1) * plotH;
 
-      // Faint dashed 2.0:1 reference line
       const y2 = ySwr(2.0);
       ctx.save();
       if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
@@ -1513,7 +1723,7 @@
       for (let i = 0; i < n; i++) {
         const s = samples[i].swr;
         if (s != null && Number.isFinite(s) && s >= 1.0) {
-          const x = xFor(i);
+          const x = xForT(samples[i].t);
           const y = ySwr(s);
           if (!penDown) {
             ctx.moveTo(x, y);
@@ -1531,14 +1741,328 @@
       if (validCount > 1) {
         ctx.stroke();
       } else if (validCount === 1) {
-        ctx.beginPath();
-        ctx.moveTo(Math.max(padX, lastValidX - 10), lastValidY);
-        ctx.lineTo(Math.min(cssW - padX, lastValidX + 10), lastValidY);
-        ctx.stroke();
         ctx.fillStyle = swrColor;
         ctx.beginPath();
         ctx.arc(lastValidX, lastValidY, 2.2, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Corner time labels
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+      ctx.font = '8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textBaseline = 'bottom';
+      ctx.textAlign = 'left';
+      ctx.fillText('0s', padX + 1, cssH - 1);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${(spanMs / 1000).toFixed(spanMs < 10000 ? 1 : 0)}s`, cssW - padX - 1, cssH - 1);
+
+      // Hover crosshair & floating readout pill
+      this._graphHoverReadout = null;
+      if (hv && hv.x >= 0 && hv.x <= cssW && hv.y >= 0 && hv.y <= cssH) {
+        const cursorT = clamp((hv.x - padX) / plotW, 0, 1) * spanMs;
+        let sampleT = samples[0].t;
+        let fwdVal = Number(samples[0].fwd) || 0;
+        let swrVal = samples[0].swr != null && Number.isFinite(samples[0].swr) ? samples[0].swr : null;
+
+        if (n === 1 || cursorT <= samples[0].t) {
+          sampleT = samples[0].t;
+          fwdVal = Number(samples[0].fwd) || 0;
+          swrVal = samples[0].swr != null && Number.isFinite(samples[0].swr) ? samples[0].swr : null;
+        } else if (cursorT >= lastT) {
+          sampleT = lastT;
+          fwdVal = Number(samples[n - 1].fwd) || 0;
+          swrVal = samples[n - 1].swr != null && Number.isFinite(samples[n - 1].swr) ? samples[n - 1].swr : null;
+        } else {
+          for (let i = 0; i < n - 1; i++) {
+            const p0 = samples[i];
+            const p1 = samples[i + 1];
+            if (cursorT >= p0.t && cursorT <= p1.t) {
+              const dt = p1.t - p0.t;
+              const frac = dt > 0 ? (cursorT - p0.t) / dt : 0;
+              sampleT = cursorT;
+              fwdVal = (Number(p0.fwd) || 0) + frac * ((Number(p1.fwd) || 0) - (Number(p0.fwd) || 0));
+              const s0 = p0.swr != null && Number.isFinite(p0.swr) ? p0.swr : null;
+              const s1 = p1.swr != null && Number.isFinite(p1.swr) ? p1.swr : null;
+              if (s0 !== null && s1 !== null) swrVal = s0 + frac * (s1 - s0);
+              else swrVal = frac < 0.5 ? (s0 !== null ? s0 : s1) : (s1 !== null ? s1 : s0);
+              break;
+            }
+          }
+        }
+
+        const lineX = xForT(sampleT);
+        const dotYPwr = yPwr(fwdVal);
+        const pwrTxt = fwdVal >= 10 ? `${Math.round(fwdVal)}W` : `${fwdVal.toFixed(1)}W`;
+        const text = `${pwrTxt}${swrVal != null ? ` · ${swrVal.toFixed(2)}:1` : ''} · ${(sampleT / 1000).toFixed(1)}s`;
+        this._graphHoverReadout = { mode: 'tx', fwd: fwdVal, swr: swrVal, tMs: sampleT, text };
+
+        // Dots
+        ctx.fillStyle = '#FB923C';
+        ctx.strokeStyle = '#F1F5F9';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(lineX, dotYPwr, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        let pillAnchorY = dotYPwr;
+        if (swrVal != null) {
+          const dotYSwr = ySwr(swrVal);
+          ctx.fillStyle = swrColor;
+          ctx.strokeStyle = '#F1F5F9';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(lineX, dotYSwr, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          pillAnchorY = Math.min(dotYPwr, dotYSwr);
+        }
+
+        this._drawHoverPill(ctx, cssW, padX, padTop, plotH, lineX, pillAnchorY, text);
+      }
+    }
+
+    _drawSensorSparkline(graphKey, aDiag) {
+      const r = this._refs;
+      const meta = POPOUT_SENSOR_META[graphKey];
+      if (!meta || !r) return;
+
+      const winSec = 180;
+      let histKey = graphKey;
+      let label = meta.label;
+      let hist = this._getSensorHistory ? this._getSensorHistory(histKey, winSec) : null;
+      if (graphKey === 'sys' && (!hist || ((!hist.points || hist.points.length === 0) && !Number.isFinite(hist.current)))) {
+        const fbOrder = [
+          { key: 'dap', label: 'DAP TEMP' },
+          { key: 'tf', label: 'FP TEMP' },
+        ];
+        for (let i = 0; i < fbOrder.length; i++) {
+          const fb = this._getSensorHistory ? this._getSensorHistory(fbOrder[i].key, winSec) : null;
+          if (fb && ((fb.points && fb.points.length > 0) || Number.isFinite(fb.current))) {
+            histKey = fbOrder[i].key;
+            label = fbOrder[i].label;
+            hist = fb;
+            break;
+          }
+        }
+      } else if (graphKey === 'sys' && hist && ((hist.points && hist.points.length > 0) || Number.isFinite(hist.current))) {
+        label = 'CPU TEMP';
+      }
+
+      const points = hist && Array.isArray(hist.points) ? hist.points.slice() : [];
+      if (points.length === 0 && hist && Number.isFinite(hist.current)) {
+        points.push({ ts: Date.now(), value: hist.current });
+      }
+      const secHist = (meta.secKey && this._getSensorHistory) ? this._getSensorHistory(meta.secKey, winSec) : null;
+      const secPoints = secHist && Array.isArray(secHist.points) ? secHist.points : [];
+
+      const fmtVal = (v) => (Number.isFinite(v) ? `${v.toFixed(meta.decimals)}${meta.unit}` : '—');
+      const curVal = hist && Number.isFinite(hist.current) ? hist.current : (points.length ? points[points.length - 1].value : null);
+      const minVal = hist && Number.isFinite(hist.min) ? hist.min : (points.length ? points[0].value : null);
+      const maxVal = hist && Number.isFinite(hist.max) ? hist.max : (points.length ? points[0].value : null);
+
+      r.sparkTitle.textContent = `${label} · 3m`;
+      if (meta.secKey && secHist && Number.isFinite(secHist.current)) {
+        r.sparkPwr.textContent = `${meta.secLabel} ${secHist.current.toFixed(meta.decimals)}${meta.unit}`;
+        r.sparkPwr.style.color = meta.secColor;
+      } else {
+        r.sparkPwr.textContent = (minVal != null && maxVal != null) ? `${fmtVal(minVal)}–${fmtVal(maxVal)}` : '—';
+        r.sparkPwr.style.color = 'var(--muted)';
+      }
+      r.sparkSwr.textContent = `NOW ${fmtVal(curVal)}`;
+      if (curVal != null) {
+        const crit = (meta.critMax != null && curVal >= meta.critMax) || (meta.critMin != null && curVal < meta.critMin);
+        const warn = (meta.warnMax != null && curVal >= meta.warnMax) || (meta.warnMin != null && curVal < meta.warnMin);
+        r.sparkSwr.dataset.lvl = crit ? 'crit' : (warn ? 'warn' : 'ok');
+      } else {
+        r.sparkSwr.dataset.lvl = 'muted';
+      }
+
+      const canvas = r.sparkCanvas;
+      if (!canvas || typeof canvas.getContext !== 'function') return;
+      const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
+      const cssW = Math.max(120, Math.round((rect && rect.width) || 376));
+      const cssH = Math.max(26, Math.round((rect && rect.height) || 36));
+      const hv = this._graphHover;
+      const hvKey = hv ? `${Math.round(hv.x)},${Math.round(hv.y)}` : '-';
+      const lastTs = points.length > 0 ? points[points.length - 1].ts : 0;
+      const secLastTs = secPoints.length > 0 ? secPoints[secPoints.length - 1].ts : 0;
+      const key = `s|${histKey}|${points.length}|${lastTs}|${secPoints.length}|${secLastTs}|${curVal}|${cssW}x${cssH}|${hvKey}`;
+      if (key === this._lastSparkKey) return;
+      this._lastSparkKey = key;
+
+      const dpr = Math.min(2, (this._win && Number(this._win.devicePixelRatio)) || 1);
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      if (typeof ctx.setTransform === 'function') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const padX = 2;
+      const padTop = 3;
+      const padBot = 3;
+      const plotW = Math.max(1, cssW - padX * 2);
+      const plotH = Math.max(1, cssH - padTop - padBot);
+
+      if (points.length === 0) {
+        this._graphHoverReadout = null;
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.85)';
+        ctx.font = '9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`Waiting for ${label} samples...`, cssW / 2, cssH / 2);
+        return;
+      }
+
+      let lo = Number.isFinite(minVal) ? minVal : 0;
+      let hi = Number.isFinite(maxVal) ? maxVal : 1;
+      for (let i = 0; i < secPoints.length; i++) {
+        const sv = secPoints[i].value;
+        if (Number.isFinite(sv)) {
+          if (sv < lo) lo = sv;
+          if (sv > hi) hi = sv;
+        }
+      }
+      if (Number.isFinite(meta.minFloor)) lo = Math.min(lo, meta.minFloor);
+      const minSpan = meta.unit === 'V' ? 0.5 : (meta.unit === 'ms' ? 10 : 2);
+      if (hi - lo < minSpan) {
+        const mid = (hi + lo) * 0.5;
+        const half = minSpan * 0.5;
+        lo = Number.isFinite(meta.minFloor) ? Math.max(meta.minFloor, mid - half) : mid - half;
+        hi = mid + half;
+      } else {
+        const sp = hi - lo;
+        lo = Number.isFinite(meta.minFloor) ? Math.max(meta.minFloor, lo - sp * 0.1) : lo - sp * 0.1;
+        hi = hi + sp * 0.12;
+      }
+
+      const nowTs = Date.now();
+      const startTs = nowTs - winSec * 1000;
+      const spanMs = Math.max(1000, nowTs - startTs);
+      const xOf = (ts) => padX + clamp((ts - startTs) / spanMs, 0, 1) * plotW;
+      const yOf = (val) => padTop + (1 - clamp((val - lo) / Math.max(1e-6, hi - lo), 0, 1)) * plotH;
+
+      // Subtle baseline & threshold lines
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padX, cssH - padBot + 0.5);
+      ctx.lineTo(cssW - padX, cssH - padBot + 0.5);
+      ctx.stroke();
+
+      const drawThresh = (val, color) => {
+        if (!Number.isFinite(val) || val < lo || val > hi) return;
+        const ty = yOf(val);
+        ctx.save();
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(padX, ty);
+        ctx.lineTo(cssW - padX, ty);
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawThresh(meta.warnMax !== undefined ? meta.warnMax : meta.warnMin, 'rgba(245, 158, 11, 0.45)');
+      drawThresh(meta.critMax !== undefined ? meta.critMax : meta.critMin, 'rgba(244, 63, 94, 0.55)');
+
+      // Optional secondary series (dashed: LPA on PA temp, buffer ms on LINK RTT)
+      if (secPoints.length >= 2) {
+        ctx.save();
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([3, 2]);
+        ctx.strokeStyle = meta.secColor || '#A78BFA';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i < secPoints.length; i++) {
+          const px = xOf(secPoints[i].ts);
+          const py = yOf(secPoints[i].value);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Primary series fill + stroke
+      if (points.length >= 2) {
+        ctx.beginPath();
+        for (let i = 0; i < points.length; i++) {
+          const px = xOf(points[i].ts);
+          const py = yOf(points[i].value);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = meta.color;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.lineTo(xOf(points[points.length - 1].ts), padTop + plotH);
+        ctx.lineTo(xOf(points[0].ts), padTop + plotH);
+        ctx.closePath();
+        ctx.fillStyle = `${meta.color}24`;
+        ctx.fill();
+      }
+
+      const lastPt = points[points.length - 1];
+      ctx.fillStyle = meta.color;
+      ctx.beginPath();
+      ctx.arc(xOf(lastPt.ts), yOf(lastPt.value), 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Corner window labels
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.72)';
+      ctx.font = '8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+      ctx.textBaseline = 'bottom';
+      ctx.textAlign = 'left';
+      ctx.fillText('-3m', padX + 1, cssH - 1);
+      ctx.textAlign = 'right';
+      ctx.fillText('now', cssW - padX - 1, cssH - 1);
+
+      // Hover crosshair & floating readout pill
+      this._graphHoverReadout = null;
+      if (hv && hv.x >= 0 && hv.x <= cssW && hv.y >= 0 && hv.y <= cssH) {
+        const cursorTs = startTs + clamp((hv.x - padX) / plotW, 0, 1) * spanMs;
+        const interp = (pts) => {
+          if (!pts || pts.length === 0) return null;
+          if (pts.length === 1 || cursorTs <= pts[0].ts) return { ts: pts[0].ts, val: pts[0].value };
+          const lp = pts[pts.length - 1];
+          if (cursorTs >= lp.ts) return { ts: lp.ts, val: lp.value };
+          for (let i = 0; i < pts.length - 1; i++) {
+            const p0 = pts[i];
+            const p1 = pts[i + 1];
+            if (cursorTs >= p0.ts && cursorTs <= p1.ts) {
+              const dt = p1.ts - p0.ts;
+              const t = dt > 0 ? (cursorTs - p0.ts) / dt : 0;
+              return { ts: cursorTs, val: p0.value + t * (p1.value - p0.value) };
+            }
+          }
+          return { ts: lp.ts, val: lp.value };
+        };
+
+        const pri = interp(points);
+        if (pri) {
+          const sec = secPoints.length ? interp(secPoints) : null;
+          const lineX = xOf(pri.ts);
+          const ptY = yOf(pri.val);
+          const ageSec = Math.max(0, (nowTs - pri.ts) / 1000);
+          const ageText = ageSec < 1 ? 'now' : `-${Math.round(ageSec)}s`;
+          const secTxt = sec && Number.isFinite(sec.val) ? ` · ${meta.secLabel} ${sec.val.toFixed(meta.decimals)}${meta.unit}` : '';
+          const text = `${pri.val.toFixed(meta.decimals)}${meta.unit}${secTxt} · ${ageText}`;
+          this._graphHoverReadout = { mode: graphKey, value: pri.val, ts: pri.ts, ageSec, text };
+
+          ctx.fillStyle = meta.color;
+          ctx.strokeStyle = '#F1F5F9';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(lineX, ptY, 3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          this._drawHoverPill(ctx, cssW, padX, padTop, plotH, lineX, ptY, text);
+        }
       }
     }
   }

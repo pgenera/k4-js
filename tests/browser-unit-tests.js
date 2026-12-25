@@ -5365,11 +5365,14 @@
     let openState = null;
     let mutedToggled = 0;
     let atuClicked = 0;
+    let antCycled = 0;
     const pop = new K4.PopoutView({
       getSnapshot: () => state.getSnapshot(),
-      getAudioDiag: () => ({ muted: false }),
+      getAudioDiag: () => ({ muted: false, running: true, encodeMode: 2, bufferMs: 42 }),
+      getSensorHistory: (k, w) => state.getSensorHistory(k, w),
       onToggleMute: () => { mutedToggled += 1; },
       onAtuTune: () => { atuClicked += 1; },
+      onCycleAntenna: () => { antCycled += 1; },
       onPttStart: () => {},
       onPttEnd: () => {},
       onStateChange: (v) => { openState = v; },
@@ -5396,6 +5399,13 @@
       assert(pipDoc.querySelector('[data-testid="pip-tile-rtt"]').textContent.includes('14ms'), 'LINK tile shows 14ms RTT');
       assert(pipDoc.querySelector('[data-testid="pip-tile-ant"]').textContent.includes('ANT 1'), 'ANT tile renders antenna label');
       assert(pipDoc.querySelector('[data-testid="pip-tile-pwr"]').textContent.includes('W'), 'TX SET tile renders power setting');
+      assert(state.getSensorHistory('rtt', 180).points.length >= 1, 'RTT update recorded in sensor history');
+
+      // Clicking ANT tile in RX cycles TX antennas
+      const antTile = pipDoc.querySelector('[data-testid="pip-tile-ant"]');
+      assertEqual(antTile.disabled, false, 'ANT tile enabled in RX');
+      antTile.click();
+      assertEqual(antCycled, 1, 'ANT tile click invokes onCycleAntenna');
 
       // ATU Tune button click + TU3/TU0 live state
       const atuBtn = pipDoc.querySelector('[data-testid="pip-atu-btn"]');
@@ -5407,10 +5417,12 @@
       pop.update(state.getSnapshot(), { muted: false }, true);
       assertEqual(atuBtn.textContent, 'STOP', 'ATU button shows STOP during TU3');
       assertEqual(atuBtn.dataset.active, 'true', 'ATU button active during TU3');
+      assertEqual(antTile.disabled, true, 'ANT tile disabled during ATU tune');
       state.applyParsedCat(K4.CatCodec.parseCommand('TU0;'));
       pop.update(state.getSnapshot(), { muted: false }, true);
       assertEqual(atuBtn.textContent, 'ATU', 'ATU button reverts to ATU after TU0');
       assertEqual(atuBtn.dataset.active, 'false', 'ATU button inactive after TU0');
+      assertEqual(antTile.disabled, false, 'ANT tile re-enabled after ATU tune');
 
       // Enabling Sub RX reveals the side-by-side VFO B S-meter with live dBm readout and OVF support
       state.applyParsedCat(K4.CatCodec.parseCommand('SB1;'));
@@ -5424,15 +5436,22 @@
       assert(pipDoc.querySelector('[data-testid="pip-smeter-b-val"]').textContent.includes('dBm'), 'VFO B S-meter dBm rendered');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, true, 'TX section still hidden in Dual RX');
 
-      // Entering TX replaces S-meter(s) with TX meters and records cycle samples (ignoring 0W pause in avg SWR)
+      // Entering TX replaces S-meter(s) with TX meters, locks ANT tile, and coalesces interleaved TM/PO samples
       state.applyParsedCat(K4.CatCodec.parseCommand('PC095H;'));
       state.applyParsedCat(K4.CatCodec.parseCommand('TX;'));
-      state.applyParsedCat(K4.CatCodec.parseCommand('TM003012080012;'));
-      state.applyParsedCat(K4.CatCodec.parseCommand('TM000000000000;'));
-      state.applyParsedCat(K4.CatCodec.parseCommand('TM004015100016;'));
+      const t0 = Date.now();
+      state._activeTxCycle.startedAt = t0;
+      state._recordTxCycleSample(80, 1.2, t0);
+      state._recordTxCycleSample(82, null, t0 + 10); // PO update within 10ms must merge without swr:null gap
+      state._recordTxCycleSample(0, 0, t0 + 1000);   // 0W speech pause — excluded from avgSwr
+      state._recordTxCycleSample(100, 1.6, t0 + 2000);
+      state._state.txMeters.fwdWatts = 100;
+      state._state.txMeters.swr = 1.6;
+      state._state.txMeters.peakFwdWatts = 100;
       pop.update(state.getSnapshot(), { muted: false }, true);
       assertEqual(pipDoc.querySelector('[data-testid="pip-smeter-section"]').hidden, true, 'S-meter section hidden during TX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-section"]').hidden, false, 'TX section visible during TX');
+      assertEqual(antTile.disabled, true, 'ANT tile disabled during TX');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-pwr"]').textContent, '100W', 'TX PWR renders 100W');
       assertEqual(pipDoc.querySelector('[data-testid="pip-tx-swr"]').textContent, '1.60:1', 'TX SWR renders 1.60:1');
       assert(Boolean(pipDoc.querySelector('.pip-tx-sweet')), 'ALC sweet-spot marker rendered');
@@ -5446,15 +5465,52 @@
 
       const lastCycle = state.getSnapshot().lastTxCycle;
       assert(Boolean(lastCycle), 'lastTxCycle finalized on return to RX');
+      assertEqual(lastCycle.samples.length, 3, 'PO+TM merged into 3 time-bucketed samples');
+      assertEqual(lastCycle.samples[0].swr, 1.2, 'PO merge preserved SWR 1.2 without null gap');
       assertApprox(lastCycle.avgSwr, 1.40, 0.01, 'lastTxCycle.avgSwr excludes 0W pause (1.40)');
       assertEqual(lastCycle.peakFwdWatts, 100, 'lastTxCycle.peakFwdWatts is 100');
-      assertEqual(lastCycle.samples.length, 3, 'lastTxCycle recorded 3 samples');
       assert(pipDoc.querySelector('[data-testid="pip-tile-swr"]').textContent.includes('1.40:1'), 'SWR tile shows last-TX avg SWR 1.40:1 in RX');
       assert(pipDoc.querySelector('[data-testid="pip-tile-swr"]').textContent.includes('AVG'), 'SWR tile tagged AVG in RX');
       assert(pipDoc.querySelector('[data-testid="pip-spark-swr"]').textContent.includes('1.40:1'), 'Sparkline legend shows AVG SWR 1.40:1');
       assert(pipDoc.querySelector('[data-testid="pip-spark-pwr"]').textContent.includes('100W'), 'Sparkline legend shows PWR 100W');
+
       const sparkCanvas = pipDoc.querySelector('[data-testid="pip-tx-sparkline"]');
       assert(Boolean(sparkCanvas) && sparkCanvas.width > 0 && sparkCanvas.height > 0, 'Sparkline canvas rendered with non-zero size');
+
+      // Hover readout on TX sparkline + clear on leave
+      const firePointer = (type, offsetX, offsetY) => {
+        const ev = new Event(type);
+        Object.defineProperty(ev, 'offsetX', { value: offsetX });
+        Object.defineProperty(ev, 'offsetY', { value: offsetY });
+        sparkCanvas.dispatchEvent(ev);
+      };
+      firePointer('pointermove', 20, 12);
+      assert(Boolean(pop._graphHoverReadout), 'TX sparkline hover populates readout');
+      assert(pop._graphHoverReadout.text.includes('W') && pop._graphHoverReadout.text.includes('s'), 'TX hover readout shows W and time');
+      firePointer('pointerleave', 0, 0);
+      assertEqual(pop._graphHoverReadout, null, 'pointerleave clears TX hover readout');
+
+      // Click PA TEMP tile -> PA TEMP rolling graph + hover
+      const paTile = pipDoc.querySelector('[data-testid="pip-tile-pa"]');
+      paTile.click();
+      assertEqual(paTile.dataset.selected, 'true', 'PA TEMP tile marked selected');
+      assert(pipDoc.querySelector('[data-testid="pip-spark-title"]').textContent.includes('PA TEMP'), 'Graph title switches to PA TEMP');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-spark-back"]').hidden, false, 'TX back button shown on sensor graph');
+      firePointer('pointermove', 340, 12);
+      assert(pop._graphHoverReadout && pop._graphHoverReadout.text.includes('°C'), 'PA TEMP hover readout shows °C');
+
+      // Click LINK tile -> LINK RTT rolling graph + hover
+      const rttTile = pipDoc.querySelector('[data-testid="pip-tile-rtt"]');
+      rttTile.click();
+      assertEqual(rttTile.dataset.selected, 'true', 'LINK tile marked selected');
+      assert(pipDoc.querySelector('[data-testid="pip-spark-title"]').textContent.includes('LINK RTT'), 'Graph title switches to LINK RTT');
+      firePointer('pointermove', 340, 12);
+      assert(pop._graphHoverReadout && pop._graphHoverReadout.text.includes('ms'), 'LINK RTT hover readout shows ms');
+
+      // Back button returns to LAST TX sparkline
+      pipDoc.querySelector('[data-testid="pip-spark-back"]').click();
+      assert(pipDoc.querySelector('[data-testid="pip-spark-title"]').textContent.includes('LAST TX'), 'Back button returns to LAST TX');
+      assertEqual(pipDoc.querySelector('[data-testid="pip-spark-back"]').hidden, true, 'TX back button hidden on TX sparkline');
 
       pipDoc.querySelector('[data-testid="pip-mute-btn"]').click();
       assertEqual(mutedToggled, 1, 'Mute button invokes callback');
